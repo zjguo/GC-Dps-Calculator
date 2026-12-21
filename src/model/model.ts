@@ -607,7 +607,8 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
       * (1 + ctx.treasure('MoreDamage') + ctx.treasure('ArcherMoreDamage'))
       * (1 + ctx.t('AllUnitDamage'))
       * (1 + g('orb:DamagePercent'))
-      * (1 + ctx.archerTraining);
+      * (1 + ctx.archerTraining)
+      * (1 + (ctx.colony.ArcherDamage ?? 0));
     more = prod + ctx.archerBonus;
   } else {
     const wdpl = ctx.t((unit.weaponSlot ?? '') + 'DamagePerLevel') * (ITEM_LEVEL - 1);
@@ -639,6 +640,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     + (unit.passives.includes('HeadShot')
       ? applyMod(skillMax('HeadShot'), unit.passiveMods.HeadShot.Value) + tskill('HeadShot', 2) : 0);
   if (unit.tower && !archer) cd += ctx.colony.TowerCritDamage ?? 0;
+  if (archer) cd += ctx.colony.ArcherCritDamage ?? 0;
   const crit = 1 + cc * cd;
 
   let resist = isEl ? ctx.s.resist : 0.0;
@@ -656,6 +658,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     + (unit.passives.includes('DualPistols') ? skillMax('DualPistols') : 0)
     + (!archer && originCode(unit.d.Name) === 87 ? ctx.t('ElfAttackSpeed') : 0);
   if (unit.tower && !archer) asInc += ctx.colony.TowerSpeed ?? 0;
+  if (archer) asInc += ctx.colony.ArcherSpeed ?? 0;
   if (!archer && unit.cls === 'Archer') {
     let trio = ctx.teamTrio;
     if (unit.passives.includes('ArcherTrio') && ctx.t('ArcherTrio') > 0) {
