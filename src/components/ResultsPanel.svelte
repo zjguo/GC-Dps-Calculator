@@ -2,7 +2,7 @@
   import { gearDict, statSources, type Breakdown, type Settings, type Source, type StatSources } from '../model/model';
   import { app, OPTIMAL } from '../app/state.svelte';
   import { getCtx } from '../app/optimal';
-  import { unitFor } from '../app/loadout';
+  import { candidates, unitFor } from '../app/loadout';
   import { orbName, skillName, sourceName } from '../app/names';
 
   let more = $state(false);
@@ -19,13 +19,16 @@
     const ctx = getCtx($state.snapshot(app.s.settings) as Settings);
     ctx.weapon = app.isArcher ? r.weapon : 'FlameBow';
     const rolls = app.rolls;
+    const u = unitFor(app.s.unit, r);
+    // a normal stat in the third-line slot is still a normal line; only red stats stay in the third lines
+    const red = candidates(u).red;
     const parts = [
-      { label: 'Lines', gear: gearDict(r.sel.lines, [], [], null, rolls) },
-      { label: 'Third lines', gear: gearDict([], r.sel.specials, [], null, rolls) },
+      { label: 'Lines', gear: gearDict([...r.sel.lines, ...r.sel.specials.filter((x) => !red.includes(x))], [], [], null, rolls) },
+      { label: 'Third lines', gear: gearDict([], r.sel.specials.filter((x) => red.includes(x)), [], null, rolls) },
       { label: 'Runes', gear: gearDict([], [], r.sel.runes, null, rolls) },
       ...(r.sel.orb ? [{ label: orbName(r.sel.orb), gear: gearDict([], [], [], r.sel.orb, rolls) }] : []),
     ];
-    return statSources(unitFor(app.s.unit, r), app.s.level, parts, app.target, ctx, sourceName);
+    return statSources(u, app.s.level, parts, app.target, ctx, sourceName);
   });
 
   const cols: Col[] = $derived([
