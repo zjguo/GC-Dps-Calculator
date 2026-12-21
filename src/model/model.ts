@@ -20,6 +20,8 @@ export const ITEM_LEVEL = 101;
 const HOURGLASS_TIME = 5 + 1;
 export const N_ITEMS = 2;
 const POISON_DOT_TIME = 2.0;
+/** Every unit's crit damage before any bonus: a crit does 1 + crit damage times a normal hit. */
+export const BASE_CRIT_DAMAGE = 1.0;
 
 export const TA_WEAPONS = ['CursedDagger', 'PoisonBow', 'FlameBow', 'FrozenBow', 'ThornBow', 'Sling'];
 
@@ -658,7 +660,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   for (const p of unit.passives) {
     if (SKILLS[p]?.Buff === 'CritDamage') selfCd += applyMod(skillMax(p), unit.passiveMods[p].Value);
   }
-  let cd = (ctx.pskill.CritDamage ?? 0) + g('CritDamage') + g('orb:CritDamage')
+  let cd = BASE_CRIT_DAMAGE + (ctx.pskill.CritDamage ?? 0) + g('CritDamage') + g('orb:CritDamage')
     + ctx.telem(el, 'CritDamage') + ctx.tclass(unit, 'CritDamage')
     + (archer ? ctx.costume + ctx.archerPbCd : 0)
     + selfCd
@@ -941,6 +943,7 @@ export function statSources(unit: Unit, level: number, parts: GearPart[], target
   push(src.cc, 'Guild: crit chance', ctx.guildCritChance);
 
   // crit damage
+  push(src.cd, 'Base crit damage (every unit)', BASE_CRIT_DAMAGE);
   pskill(src.cd, 'CritDamage');
   gear(src.cd, 'CritDamage');
   gear(src.cd, 'orb:CritDamage');
@@ -1003,8 +1006,11 @@ export function* multisets<T>(items: readonly T[], k: number): Generator<T[]> {
 export interface Selection { lines: string[]; specials: string[]; runes: string[]; orb: string | null }
 export interface OptimizeResult { dps: number; sel: Selection }
 
-export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, rolls: Rolls): OptimizeResult {
+export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, rolls: Rolls,
+  excludeOrbs: readonly string[] = []): OptimizeResult {
   const c = candidates(unit);
+  const allowed = c.orbs.filter((o) => !excludeOrbs.includes(o));
+  const orbs: (string | null)[] = allowed.length ? allowed : [null];
   let bestV = -1;
   let best: Selection | null = null;
   let runesSel: string[] = c.nRunes ? new Array(c.nRunes).fill('DamageRune') : [];
@@ -1019,7 +1025,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
         if (both.some((x) => count(both, x) > 2 * N_ITEMS)) continue;
         // lines and orb together: the orb changes which lines are best (crit chance cap, for one)
         const g = gearDict(ln, sp, runesSel, null, rolls);
-        for (const ob of c.orbs.length ? c.orbs : [null]) {
+        for (const ob of orbs) {
           const go = ob ? { ...g } : g;
           if (ob) addOrb(go, ob, orbVal(ob, rolls.orb));
           const v = dps(unit, level, go, target, ctx);
@@ -1034,7 +1040,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
     for (const rs of multisets(c.runes, c.nRunes)) {
       if (rs.some((r) => r !== 'PoisonStackRune' && count(rs, r) > 2
         && ITEMSTATS[ITEMS[r].AbleStat.Stat]?.Duplication === 'FALSE')) continue;
-      for (const ob of c.orbs.length ? c.orbs : [null]) {
+      for (const ob of orbs) {
         const v = dps(unit, level, gearDict(ln, sp, rs, ob, rolls), target, ctx);
         if (v > bestV) {
           bestV = v;
@@ -1084,7 +1090,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
     for (const s1 of near) {
       if (!linesOk(s1.lines, s1.specials) || !runesOk(s1.runes)) continue;
       const g = gearDict(s1.lines, s1.specials, s1.runes, null, rolls);
-      for (const ob of c.orbs.length ? c.orbs : [null]) {
+      for (const ob of orbs) {
         const go = ob ? { ...g } : g;
         if (ob) addOrb(go, ob, orbVal(ob, rolls.orb));
         const v = dps(unit, level, go, target, ctx);

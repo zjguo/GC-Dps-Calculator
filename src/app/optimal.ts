@@ -11,6 +11,7 @@ export interface OptimalRequest {
   target: Target;
   settings: Settings;
   rolls: Rolls;
+  excludeOrbs?: string[]; // orbs the search may not pick
 }
 
 export interface OptimalResult {
@@ -45,7 +46,7 @@ export function findOptimal(req: OptimalRequest): OptimalResult | null {
     c.weapon = ta ? o.weapon : 'FlameBow';
     const u = unitFor(req.unit, o);
     if (!u.canHit(req.target)) continue;
-    const r = optimize(u, req.level, req.target, c, req.rolls);
+    const r = optimize(u, req.level, req.target, c, req.rolls, req.excludeOrbs ?? []);
     if (!best || r.dps > best.dps) best = { dps: r.dps, sel: r.sel, weapon: o.weapon, taLayout: o.taLayout, stats: null };
   }
   if (best) {

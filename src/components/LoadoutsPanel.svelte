@@ -1,6 +1,8 @@
 <script lang="ts">
   import { app, MAX_LOADOUTS, OPTIMAL } from '../app/state.svelte';
   import LoadoutEditor from './LoadoutEditor.svelte';
+  import { candidates, unitFor } from '../app/loadout';
+  import { orbName } from '../app/names';
 
   const active = $derived(app.s.loadouts.find((l) => l.id === app.s.active) ?? null);
   const activeResult = $derived(app.results.find((r) => r.loadout.id === app.s.active));
@@ -9,6 +11,14 @@
   const rollText = $derived(`lines ${pct(app.rolls.line)} · runes ${pct(app.rolls.rune)} · orb ${pct(app.rolls.orb)}`);
 
   let editingName = $state(false);
+
+  // Orbs this unit can use; the Optimal search skips the unticked ones.
+  const unitOrbs = $derived(candidates(unitFor(app.s.unit)).orbs);
+  function toggleOrb(orb: string, on: boolean) {
+    const rest = app.s.excludeOrbs.filter((o) => o !== orb);
+    app.s.excludeOrbs = on ? rest : [...rest, orb];
+  }
+  const excludedHere = $derived(unitOrbs.filter((o) => app.s.excludeOrbs.includes(o)).length);
 </script>
 
 <section class="panel loadouts" aria-label="Loadouts">
@@ -45,6 +55,16 @@
         <span class="muted small">{rollText}</span>
         {#if app.rollLoadout.note}<span class="note small">{app.rollLoadout.note}</span>{/if}
       </div>
+      {#if unitOrbs.length}
+        <fieldset class="orbs">
+          <legend class="muted small">Orbs to consider</legend>
+          {#each unitOrbs as orb (orb)}
+            <label><input type="checkbox" checked={!app.s.excludeOrbs.includes(orb)}
+              onchange={(e) => toggleOrb(orb, (e.currentTarget as HTMLInputElement).checked)} /> {orbName(orb)}</label>
+          {/each}
+          {#if excludedHere === unitOrbs.length}<span class="note small">No orb allowed: Optimal uses none</span>{/if}
+        </fieldset>
+      {/if}
       {#if app.optimal.error}
         <p class="note">Could not compute the optimal loadout: {app.optimal.error}</p>
       {:else if app.optimalLoadout}
@@ -85,6 +105,9 @@
 </section>
 
 <style>
+  .orbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; border: none; margin: 0 0 0.8rem; padding: 0; }
+  .orbs legend { float: left; margin-right: 0.3rem; padding: 0; }
+  .orbs label { display: flex; align-items: center; gap: 0.35rem; }
   .tabs { display: flex; align-items: flex-end; gap: 2px; background: var(--panel-head); padding: 0.4rem 0.4rem 0; overflow-x: auto; }
   .tabs button {
     border-radius: 6px 6px 0 0; border-bottom: none; background: transparent; border-color: transparent;

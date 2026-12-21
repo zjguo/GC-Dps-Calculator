@@ -62,3 +62,16 @@ describe('status effects', () => {
     expect(p).toBeGreaterThan(b);
   });
 });
+
+describe('optimal orb exclusions', () => {
+  it('never picks an excluded orb, and uses none when all are excluded', () => {
+    const req = { unit: 'SharpenSuccubus', level: 10000, target: 'ground' as Target, settings: DEFAULT_SETTINGS, rolls: MAX_ROLLS };
+    const free = findOptimal(req)!;
+    expect(free.sel.orb).toBeTruthy();
+    const without = findOptimal({ ...req, excludeOrbs: [free.sel.orb!] })!;
+    expect(without.sel.orb).not.toBe(free.sel.orb);
+    expect(without.dps).toBeLessThanOrEqual(free.dps);
+    const all = candidates(unitFor('SharpenSuccubus')).orbs;
+    expect(findOptimal({ ...req, excludeOrbs: all })!.sel.orb).toBeNull();
+  });
+});

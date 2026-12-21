@@ -21,7 +21,7 @@
     const rolls = app.rolls;
     const parts = [
       { label: 'Lines', gear: gearDict(r.sel.lines, [], [], null, rolls) },
-      { label: 'Red-line slots', gear: gearDict([], r.sel.specials, [], null, rolls) },
+      { label: 'Third lines', gear: gearDict([], r.sel.specials, [], null, rolls) },
       { label: 'Runes', gear: gearDict([], [], r.sel.runes, null, rolls) },
       ...(r.sel.orb ? [{ label: orbName(r.sel.orb), gear: gearDict([], [], [], r.sel.orb, rolls) }] : []),
     ];

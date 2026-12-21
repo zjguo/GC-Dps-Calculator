@@ -21,13 +21,14 @@ interface Saved {
   loadouts: Loadout[];
   active: string;
   rollSource: string; // 'auto' | 'max' | loadout id
+  excludeOrbs: string[]; // orbs the Optimal search leaves out
 }
 
 function initial(): Saved {
   const l = emptyLoadout('Loadout 1');
   return {
     unit: DEFAULT_UNIT, level: DEFAULT_LEVEL, flying: DEFAULT_FLYING, boss: DEFAULT_BOSS,
-    settings: structuredClone(DEFAULTS), loadouts: [l], active: l.id, rollSource: 'auto',
+    settings: structuredClone(DEFAULTS), loadouts: [l], active: l.id, rollSource: 'auto', excludeOrbs: [],
   };
 }
 
@@ -40,6 +41,7 @@ function load(): Saved {
     const out: Saved = { ...base, ...s, settings: { ...base.settings, ...(s.settings ?? {}) } };
     if (!UNIT_LIST.some((u) => u.key === out.unit)) out.unit = base.unit;
     if (!Array.isArray(out.loadouts) || !out.loadouts.length) out.loadouts = base.loadouts;
+    if (!Array.isArray(out.excludeOrbs)) out.excludeOrbs = [];
     out.loadouts = out.loadouts.slice(0, MAX_LOADOUTS);
     if (out.active !== OPTIMAL && !out.loadouts.some((l) => l.id === out.active)) out.active = out.loadouts[0].id;
     return out;
@@ -165,6 +167,7 @@ class AppState {
         const req: OptimalRequest = {
           unit: this.s.unit, level: this.s.level, target: this.target,
           settings: $state.snapshot(this.s.settings) as Settings, rolls: { ...this.rolls },
+          excludeOrbs: [...this.s.excludeOrbs],
         };
         this.optimal.pending = true;
         const id = ++seq;
