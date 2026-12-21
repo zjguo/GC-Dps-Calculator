@@ -2,6 +2,8 @@
 
 Compare up to three Grow Castle gear loadouts (items, runes and orb) for one unit against the optimal gear.
 
+**Live site: https://zjguo.github.io/GC-Dps-Calculator/**
+
 Unofficial fan tool. Not affiliated with Raongames. Game data: Grow Castle 1.51.11.
 
 ## Using it
