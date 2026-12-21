@@ -1,6 +1,9 @@
 <script lang="ts">
-  import type { Breakdown } from '../model/model';
+  import type { Breakdown, Settings } from '../model/model';
   import { app, OPTIMAL } from '../app/state.svelte';
+  import { getCtx } from '../app/optimal';
+  import { unitFor } from '../app/loadout';
+  import { skillName } from '../app/names';
 
   let more = $state(false);
 
@@ -36,15 +39,31 @@
   const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
   const signed = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`;
 
-  const ROWS: [string, (b: Breakdown) => string][] = [
+  const sec = (x: number | null) => (x === null ? '—' : `${x.toFixed(2)} s`);
+
+  // Pure Wizard's Hourglass period for the tooltip; null when it doesn't apply to this unit.
+  const hourglass = $derived.by(() => {
+    const ctx = getCtx($state.snapshot(app.s.settings) as Settings);
+    return ctx.hourglassApplies(unitFor(app.s.unit)) ? ctx.pwCooldown : null;
+  });
+
+  const count = (x: number | null) => (x === null ? '—' : Number.isInteger(x) ? String(x) : x.toFixed(2));
+  const activeSkill = $derived(unitFor(app.s.unit).active);
+
+  const ROWS: [string, (b: Breakdown) => string, boolean?][] = $derived([
+    ['Basic DPS', (b) => fmt(b.basic * app.squad)],
+    ['Basic hits per attack', (b) => count(b.hits)],
+    [activeSkill ? `Skill DPS (${skillName(activeSkill)})` : 'Skill DPS', (b) => fmt(b.active * app.squad)],
+    ['Skill hits per attack', (b) => count(b.skillHits)],
+    ['Skill cooldown', (b) => sec(b.cooldownRaw)],
+    [hourglass ? `Avg. skill cooldown (PW=${hourglass.toFixed(2)}s)` : 'Avg. skill cooldown', (b) => sec(b.cooldown), true],
     ['Attack', (b) => fmt(b.atk)],
     ['Increased damage', (b) => signed(b.inc + b.boss + b.fly)],
     ['More damage', (b) => `×${b.more.toFixed(2)}`],
     ['Crit chance', (b) => pct(b.cc)],
     ['Crit damage', (b) => signed(b.cd)],
     ['Attack speed', (b) => signed(b.as_inc)],
-    ['Skill DPS', (b) => fmt(b.active * app.squad)],
-  ];
+  ]);
 </script>
 
 <section class="panel results" aria-label="Results">
@@ -81,9 +100,19 @@
           {/each}
         </tr>
         {#if more}
-          {#each ROWS as [label, f]}
+          {#each ROWS as [label, f, tip]}
             <tr class="detail">
-              <th scope="row">{label}</th>
+              <th scope="row">{label}{#if tip}<button type="button" class="tip ghost" aria-label="How the average skill cooldown is calculated">?
+                <span class="tiptext prose">
+                  {#if hourglass}
+                    Average time between casts with Pure Wizard's Hourglass. Every {hourglass.toFixed(2)} s the Hourglass
+                    takes 6 s off the remaining cooldown, so the skill comes back early. The average is taken over a long
+                    fight (3000 s), starting from 16 evenly spaced Hourglass timings.
+                  {:else}
+                    Average time between casts with Pure Wizard's Hourglass. The Hourglass doesn't apply here (no Pure
+                    Wizard set in Settings, or the unit is a leader or the town archer), so it equals the skill cooldown.
+                  {/if}
+                </span></button>{/if}</th>
               {#each cols as c (c.id)}
                 <td class={["num", { best: c.id === best }]}>{c.stats ? f(c.stats) : '—'}</td>
               {/each}

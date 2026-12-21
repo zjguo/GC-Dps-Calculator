@@ -6,14 +6,14 @@ Unofficial fan tool. Not affiliated with Raongames. Game data: Grow Castle 1.51.
 
 ## Using it
 
-1. Pick a **unit** (town archer, max-promotion heroes, towers and leaders; summoners are not modelled), its **level**, and the **target** (tick Flying and/or Boss; neither = ground).
+1. Pick a **unit** (town archer, max-promotion heroes, towers and leaders; summoners are not modelled), its **level**, and the **target**: tick Flying and/or Boss (neither = ground), set its element resistance (ⓘ lists typical values) and tick the status effects it is kept under.
 2. Enter your gear in **Loadout 1**, or press **Fill from Optimal** and edit from there. **+** adds a loadout (copy of the current one), up to three.
-3. The **Results** panel shows each loadout's DPS and its share of the optimal DPS. **Show more** adds attack, increased and more damage, crit, attack speed and skill DPS.
+3. The **Results** panel shows each loadout's DPS and its share of the optimal DPS. **Show more** adds basic and skill DPS, the skill cooldown and its average with Pure Wizard's Hourglass, attack, increased and more damage, crit and attack speed.
 4. The **🔒 Optimal** tab shows the best lines, runes and orb the model finds. *Roll quality from* decides how good those rolls are:
    - **Auto**: the first complete loadout's roll quality (every line, rune and orb filled), else max rolls
-   - **Max rolls**: lines 100 %, runes and orbs 90 % of their roll range
+   - **Max rolls**: every line, rune and orb at the top of its roll range
    - a named loadout
-5. **⚙ Settings** holds the target's resistance and status effects, account levels (EXP, treasures, player skills, guild, colonies, passive tree) and team (Pure Wizard, Shared Sand, Sara, Dark Skeleton, Archer Trio). Most players never need to open it.
+5. **⚙ Settings** holds account levels (EXP, treasures, player skills, guild, colonies, passive tree) and team (Pure Wizard, Shared Sand, Sara, Dark Skeleton, Archer Trio). Most players never need to open it.
 
 Values are typed as the game shows them (`18.4` for 18.4 %, `1.84` for a −1.84 s cooldown line). A red outline means the unit can't use that line, rune or orb (it is not counted); amber means the value is outside the usual roll range (it is still counted). Everything is saved in your browser.
 
@@ -35,6 +35,7 @@ Pushing to `main` runs the tests and publishes `dist/` to GitHub Pages (`.github
 |---|---|
 | `src/model/model.ts` | The DPS model and the optimizer |
 | `src/model/data.ts`, `src/data/*.json` | Game data tables the model reads |
+| `src/app/names.ts` | `HIDDEN_UNITS`: units the model knows but the picker doesn't offer |
 | `src/data/names.json` | Every player-facing name (units, stats, runes, orbs, weapons, skills): edit to rename |
 | `src/app/defaults.ts` | What a first-time visitor starts with (unit, level, target, settings) and the resistance hints |
 | `src/app/loadout.ts` | Loadouts as entered: slots per unit, validation, roll quality, conversion to gear totals |

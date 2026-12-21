@@ -30,7 +30,7 @@ export const FLY_TARGETS: Target[] = ['flying', 'bossflying'];
 export type Gear = Record<string, number>;
 
 export interface Rolls { line: number; rune: number; orb: number }
-export const MAX_ROLLS: Rolls = { line: 1.0, rune: 0.9, orb: 0.9 };
+export const MAX_ROLLS: Rolls = { line: 1.0, rune: 1.0, orb: 1.0 };
 
 export interface Settings {
   resist: number;
@@ -215,6 +215,7 @@ const ACTIVE: Record<string, string> = {
   AutoStrafe: 'strafe', Rampage: 'nuke', MountainFury: 'nuke', PoisonDrone: 'nuke', BallistaSentry: 'nuke',
   VenomBlast: 'nuke', WildFury: 'nuke', DrillBurst: 'nuke', Frost: 'nuke',
   TNTFactory: 'asbuff',
+  LightningArrow: 'dmgbuff',
 };
 const MULTI_HIT_NUKES = new Set(['Meteor', 'Ceres', 'Slash', 'PoisonDrone', 'Blizzard']);
 
@@ -288,7 +289,7 @@ export class Unit {
     this.mods = act.Modifiers || {};
     this.maxLevel = d.MaxLevel || 0;
     const w = d.Weapon || '';
-    this.bow = ['Bow', 'ViperBow', 'IgnisBow'].includes(w) || WEAPONS[w]?.BaseWeapon === 'Bow';
+    this.bow = ['Bow', 'ViperBow', 'IgnisBow', 'LightningBow'].includes(w) || WEAPONS[w]?.BaseWeapon === 'Bow';
     this.weaponType = WEAPONS[w]?.Type;
   }
 
@@ -548,7 +549,8 @@ export function addOrb(g: Gear, orb: string, value: number): void {
 export interface Breakdown {
   orig: number; flat: number; exp: number; atk: number; inc: number; boss: number; fly: number; more: number;
   cc: number; cd: number; crit: number; resist: number; hit: number; as_inc: number; rate: number;
-  basic: number; active: number; cooldown: number | null; kind: string | undefined; arrows: number;
+  basic: number; active: number; cooldown: number | null; cooldownRaw: number | null; kind: string | undefined; arrows: number;
+  hits: number; skillHits: number | null;
   blessed: number; soul: number; poison: number; state: number; fly_tree: number;
 }
 
@@ -665,6 +667,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   const rate = (extra: number, intervalMult = 1.0) =>
     1 / Math.max(unit.interval * intervalMult / (1 + asInc + extra), MIN_INTERVAL);
 
+  // arrows: damage per attack in hits; hits: how many projectiles or enemies an attack hits
   let arrows = 1, arrowsStrafe = 1;
   if (unit.bow && !archer) {
     if (unit.cls === 'Archer') {
@@ -675,12 +678,14 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     arrowsStrafe = 1 + Math.trunc(ctx.t('StrafeArrowCount'));
   }
   if (unit.weapon === 'Rock') arrows = arrowsStrafe = 1 + Math.trunc(ctx.t('ExtraRock'));
+  let hits = arrows, hitsStrafe = arrowsStrafe;
   if (unit.passives.includes('ThunderHammer') && ctx.t('MultiStrikeZeus') > 0) {
-    arrows = arrowsStrafe = skillCount(unit, 'ThunderHammer', unit.passiveMods.ThunderHammer) * skillMax('ThunderHammer');
+    hits = hitsStrafe = skillCount(unit, 'ThunderHammer', unit.passiveMods.ThunderHammer);
+    arrows = arrowsStrafe = hits * skillMax('ThunderHammer');
   }
   if (unit.weapon === 'Lightning' && unit.passives.includes('ChainLightning')) {
     const chains = skillCount(unit, 'ChainLightning', unit.passiveMods.ChainLightning) + ctx.t('ExtraChainLightning');
-    const hits = ctx.t('ChainLightningMultiHitChance') >= 1 ? Math.min(chains, 3) : 1;
+    hits = hitsStrafe = ctx.t('ChainLightningMultiHitChance') >= 1 ? Math.min(chains, 3) : 1;
     const v = applyMod(skillMax('ChainLightning'), unit.passiveMods.ChainLightning.Value) + tskill('ChainLightning', 2);
     arrows = arrowsStrafe = hits * v;
   }
@@ -693,16 +698,21 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     const dc = Math.min(ctx.t('DoubleClaws'), 1.0);
     arrows *= 1 + dc;
     arrowsStrafe *= 1 + dc;
+    hits *= 1 + dc;
+    hitsStrafe *= 1 + dc;
   }
 
   const basic = hit * rate(0) * arrows;
   let act = 0.0;
   const kind = unit.activeKind();
   let cdn: number | null = null;
+  let cdRaw: number | null = null;
   let v = 0, up = 0;
+  let skillHits: number | null = null;
   if (kind) {
     const activeName = unit.active!;
     cdn = ctx.cooldown(unit, gear);
+    cdRaw = ctx.cooldown(unit, gear, false);
     v = applyMod(skillMax(activeName), unit.mods.Value) + tskill(activeName, 2);
     let t = applyMod(skillMax(activeName, 'MaxTime'), unit.mods.Time);
     if (t) {
@@ -716,13 +726,20 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
       let n = MULTI_HIT_NUKES.has(activeName) ? skillCount(unit, activeName, unit.mods) : 1;
       if (activeName === 'Meteor' && ctx.t('MeteorTargeting') < 1) n = 1;
       act = n * v * hit / crit * sCrit / cdn;
+      skillHits = n;
     } else if (kind === 'asbuff') {
       act = hit * (rate(v) - rate(0)) * up * arrows;
+      skillHits = hits;
     } else if (kind === 'strafe') {
       const claw = unit.weapon === 'Claw' || unit.bow ? v : 1.0;
       act = hit * (rate(0, strafeMult(unit)) * arrowsStrafe * claw - rate(0) * arrows) * up;
+      skillHits = hitsStrafe;
     } else if (kind === 'dmgbuff') {
-      act = basic * (v - 1) * up;
+      // Lightning Arrow: while active, attacks deal v times their damage (doubled again against flying with the tree node)
+      let mult = v;
+      if (activeName === 'LightningArrow' && FLY_TARGETS.includes(target)) mult *= 1 + ctx.t('LightningArrowAirDamage');
+      act = basic * (mult - 1) * up;
+      skillHits = hits;
     }
   }
   let soul = 0.0;
@@ -772,7 +789,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   if (out) {
     out.b = {
       orig, flat, exp, atk, inc, boss, fly, more, cc, cd, crit, resist: 1 + resist, hit, as_inc: asInc,
-      rate: rate(0), basic, active: act, cooldown: cdn, kind, arrows, blessed, soul, poison, state, fly_tree: flyTree,
+      rate: rate(0), basic, active: act, cooldown: cdn, cooldownRaw: cdRaw, kind, arrows, hits, skillHits, blessed, soul, poison, state, fly_tree: flyTree,
     };
   }
   return basic + act;

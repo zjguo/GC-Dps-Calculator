@@ -1,7 +1,7 @@
 <script lang="ts">
   import { PSKILLS } from '../model/data';
   import { Ctx, type Settings } from '../model/model';
-  import { DEFAULTS, RESIST_HINTS } from '../app/defaults';
+  import { DEFAULTS } from '../app/defaults';
   import { skillName } from '../app/names';
   import { app } from '../app/state.svelte';
 
@@ -17,7 +17,6 @@
   const defaultSkill = (k: string) => Math.round((defCtx.pskill[k] ?? 0) / PSKILLS[k].LevelPerValue);
 
   const GROUPS: Record<string, (keyof Settings)[]> = {
-    target: ['resist', 'poisoned', 'slowed', 'frozen', 'stunned'],
     account: ['expHero', 'expTower', 'expArcher', 'treasures', 'playerSkillLevels', 'cde', 'guildLevel',
       'uniGuild', 'coloniesComplete', 'springWater', 'treeBridges'],
     team: ['pwCooldown', 'sharedSand', 'saraQuickPoison', 'darkSkeleton', 'teamArcherTrio'],
@@ -48,29 +47,6 @@
   </div>
 
   <div class="body">
-    <details open>
-      <summary>Target <button class="reset ghost small" onclick={(e) => { e.preventDefault(); reset('target'); }}>Reset</button></summary>
-      <div class="grid">
-        <label for="resist">
-          Element resistance
-          <button type="button" class="tip ghost" aria-label="Typical resistance values">ⓘ
-            <span class="tiptext">
-              {#each RESIST_HINTS as [label, v]}<span>{label}</span><span class="num">{v}</span>{/each}
-            </span>
-          </button>
-        </label>
-        <input id="resist" type="number" step="0.05" min="0" value={s.resist}
-          onchange={(e) => (app.s.settings.resist = num(e, DEFAULTS.resist, 0))} />
-      </div>
-      <div class="checks">
-        <span class="muted small">Target is kept</span>
-        <label><input type="checkbox" bind:checked={app.s.settings.poisoned} /> Poisoned</label>
-        <label><input type="checkbox" bind:checked={app.s.settings.slowed} /> Slowed</label>
-        <label><input type="checkbox" bind:checked={app.s.settings.frozen} /> Frozen</label>
-        <label><input type="checkbox" bind:checked={app.s.settings.stunned} /> Stunned</label>
-      </div>
-    </details>
-
     <details>
       <summary>Account <button class="reset ghost small" onclick={(e) => { e.preventDefault(); reset('account'); }}>Reset</button></summary>
       <h3>EXP levels</h3>
@@ -137,9 +113,9 @@
       <summary>Town archer <button class="reset ghost small" onclick={(e) => { e.preventDefault(); reset('archer'); }}>Reset</button></summary>
       <div class="grid">
         <label for="ac">Number of archers</label>
-        <input id="ac" type="number" min="1" value={s.archerCount} onchange={(e) => (app.s.settings.archerCount = num(e, 1, 1))} />
+        <input id="ac" type="number" min="1" value={s.archerCount} onchange={(e) => (app.s.settings.archerCount = num(e, DEFAULTS.archerCount, 1))} />
         <label for="cl">Costume level</label>
-        <input id="cl" type="number" min="1" max="6" value={s.costumeLevel} onchange={(e) => (app.s.settings.costumeLevel = num(e, 6, 1, 6))} />
+        <input id="cl" type="number" min="1" max="6" value={s.costumeLevel} onchange={(e) => (app.s.settings.costumeLevel = num(e, DEFAULTS.costumeLevel, 1, 6))} />
       </div>
     </details>
   </div>
@@ -170,11 +146,4 @@
   .checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.7rem; }
   .checks.col { flex-direction: column; align-items: flex-start; }
   .checks label { display: flex; align-items: center; gap: 0.4rem; }
-  .tip { position: relative; color: var(--accent-2); cursor: help; margin-left: 0.2rem; padding: 0 0.25rem; }
-  .tiptext {
-    display: none; position: absolute; left: 0; top: 1.4rem; z-index: 5; white-space: nowrap;
-    background: var(--panel-head); border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.7rem;
-    color: var(--text); font-size: 0.85rem; grid-template-columns: auto auto; gap: 0.2rem 1rem;
-  }
-  .tip:hover .tiptext, .tip:focus .tiptext { display: grid; }
 </style>

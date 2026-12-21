@@ -18,9 +18,21 @@ export interface UnitOption { key: string; name: string; kind: UnitKind; element
 export const KIND_LABEL: Record<UnitKind, string> = { Hero: 'Heroes', Tower: 'Towers', Leader: 'Leaders', TownArcher: 'Town Archer' };
 const KIND_ORDER: UnitKind[] = ['TownArcher', 'Hero', 'Tower', 'Leader'];
 
+/** Units the model knows but the app doesn't offer. */
+export const HIDDEN_UNITS = new Set([
+  'ArchitectA2', 'ArchitectB2', 'ArchitectC2', 'CannoneerII', 'FammeSuccubus', 'CuteSuccubus', 'DarkHunter',
+  'DarkSkeletonB', 'DarkSkeletonIII', 'DarkSkeletonCII', 'DarkRanger', 'DeepAssassin', 'ElizabethIIA', 'ElizabethIIB',
+  'IceWindy', 'FireWindy', 'FlameOgre', 'GiantOgre', 'GoblinRedII', 'GoblinDr', 'HalfElfII', 'RogueIII', 'DarkRogueII',
+  'VenomVoodoo', 'StingVoodooII', 'StunZeus2', 'Sniper', 'TrapAssassin', 'WhiteElf',
+  'PoseidonAII', 'PoseidonBII', 'RocketManII',
+  'Thor', 'DarkLightningSorcerer', 'IgnisIIIA', 'IgnisIIIB', 'TinkerIIIA', 'TinkerIIIB', 'DarkSorceressIII',
+  // active or auto skill with no damage modelled
+  'DarkIceWizard', 'DarkIceSorcerer', 'ThornWormII',
+]);
+
 export const UNIT_LIST: UnitOption[] = [
   { key: 'TownArcher', name: unitName('TownArcher'), kind: 'TownArcher' as UnitKind, element: null },
-  ...appUnits().map((k) => {
+  ...appUnits().filter((k) => !HIDDEN_UNITS.has(k)).map((k) => {
     const u = new Unit(k);
     return { key: k, name: unitName(k), kind: u.kind, element: u.element };
   }),

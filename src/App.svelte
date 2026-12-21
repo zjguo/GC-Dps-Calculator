@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { DATA_VERSION } from './model/data';
   import { app } from './app/state.svelte';
+  import { DEFAULTS, RESIST_HINTS } from './app/defaults';
   import UnitPicker from './components/UnitPicker.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import LoadoutsPanel from './components/LoadoutsPanel.svelte';
@@ -17,6 +18,10 @@
     const v = (e.currentTarget as HTMLInputElement).valueAsNumber;
     if (Number.isFinite(v) && v >= 1) app.s.level = Math.round(v);
   }
+  function setResist(e: Event) {
+    const v = (e.currentTarget as HTMLInputElement).valueAsNumber;
+    app.s.settings.resist = Number.isFinite(v) ? Math.max(0, v) : DEFAULTS.resist;
+  }
 </script>
 
 <header>
@@ -27,13 +32,28 @@
       <span class="muted small">Level</span>
       <input type="number" min="1" value={app.s.level} onchange={setLevel} aria-label="Unit level" />
     </label>
-    <fieldset class="target">
-      <legend class="muted small">Target: <strong>{targetLabel}</strong></legend>
-      <label><input type="checkbox" bind:checked={app.s.flying} /> Flying</label>
-      <label><input type="checkbox" bind:checked={app.s.boss} /> Boss</label>
-    </fieldset>
     <button class="settings" onclick={() => settings?.open()}>⚙ Settings</button>
   </div>
+  <fieldset class="target">
+    <legend class="muted small">Target: <strong>{targetLabel}</strong></legend>
+    <label><input type="checkbox" bind:checked={app.s.flying} /> Flying</label>
+    <label><input type="checkbox" bind:checked={app.s.boss} /> Boss</label>
+    <span class="resist">
+      <label for="resist" class="muted small">Resistance</label>
+      <input id="resist" type="number" step="0.05" min="0" value={app.s.settings.resist} onchange={setResist} />
+      <button type="button" class="tip ghost" aria-label="Typical resistance values">ⓘ
+        <span class="tiptext">
+          {#each RESIST_HINTS as [label, v]}<span>{label}</span><span class="num">{v}</span>{/each}
+        </span>
+      </button>
+    </span>
+    <span class="status">
+      <label><input type="checkbox" bind:checked={app.s.settings.poisoned} /> Poisoned</label>
+      <label><input type="checkbox" bind:checked={app.s.settings.slowed} /> Slowed</label>
+      <label><input type="checkbox" bind:checked={app.s.settings.frozen} /> Frozen</label>
+      <label><input type="checkbox" bind:checked={app.s.settings.stunned} /> Stunned</label>
+    </span>
+  </fieldset>
 </header>
 
 <main>
@@ -53,9 +73,15 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
   .level { display: flex; align-items: center; gap: 0.4rem; }
   .level input { width: 7rem; }
-  .target { display: flex; align-items: center; gap: 0.8rem; border: none; margin: 0; padding: 0; }
-  .target legend { float: left; margin-right: 0.4rem; padding: 0; }
+  .target {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem;
+    border: none; margin: 0.6rem 0 0; padding: 0;
+  }
+  .target legend { float: left; margin-right: 0.2rem; padding: 0; }
   .target label { display: flex; align-items: center; gap: 0.35rem; }
+  .resist { display: flex; align-items: center; gap: 0.4rem; }
+  .resist input { width: 5rem; }
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
   .settings { margin-left: auto; }
   main {
     max-width: 1400px; margin: 0 auto; padding: 0.6rem 1rem;

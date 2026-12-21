@@ -2,12 +2,15 @@
 import { DEFAULT_SETTINGS, type Settings } from '../model/model';
 
 export const DEFAULT_UNIT = 'SharpenSuccubus';
-export const DEFAULT_LEVEL = 10000;
+export const DEFAULT_LEVEL = 50000;
 export const DEFAULT_FLYING = false;
 export const DEFAULT_BOSS = false;
 
 export const DEFAULTS: Settings = {
   ...DEFAULT_SETTINGS,
+  stunned: true,
+  archerCount: 20,
+  costumeLevel: 6, // max
   // e.g. resist: 0.5, expHero: 300, ...
 };
 
