@@ -1,12 +1,12 @@
 // App state: what the player entered, saved in localStorage, plus everything derived from it.
-import { dps, MAX_ROLLS, type Breakdown, type Rolls, type Settings, type Target } from '../model/model';
+import { dps, MAX_ROLLS, statSources, type Breakdown, type Rolls, type Settings, type StatSources, type Target } from '../model/model';
 import { DEFAULT_BOSS, DEFAULT_FLYING, DEFAULT_LEVEL, DEFAULT_UNIT, DEFAULTS } from './defaults';
 import {
-  candidates, cloneLoadout, emptyLoadout, gearOf, hasAnyLine, missing, rollsOf, selectionToLoadout, unitFor,
+  candidates, cloneLoadout, emptyLoadout, gearOf, gearPartsOf, hasAnyLine, missing, rollsOf, selectionToLoadout, unitFor,
   type Loadout,
 } from './loadout';
 import { getCtx, type OptimalRequest, type OptimalResult } from './optimal';
-import { UNIT_LIST } from './names';
+import { sourceName, UNIT_LIST } from './names';
 
 const KEY = 'gc-dps-calculator/v1';
 export const MAX_LOADOUTS = 3;
@@ -53,6 +53,7 @@ export interface LoadoutResult {
   shown: boolean; // has at least one line with a value
   dps: number; // whole squad for the town archer
   stats: Breakdown | null;
+  sources: StatSources; // every source of the stat rows, for the Results tooltips
   missing: string;
   canHit: boolean;
 }
@@ -73,8 +74,9 @@ class AppState {
       ctx.weapon = this.isArcher ? l.weapon : 'FlameBow';
       const out: { b?: Breakdown } = {};
       const v = dps(u, this.s.level, gearOf(l, c), this.target, ctx, out);
+      const sources = statSources(u, this.s.level, gearPartsOf(l, c, u), this.target, ctx, sourceName);
       return {
-        loadout: l, shown: hasAnyLine(l, c), dps: v * this.squad, stats: out.b ?? null,
+        loadout: l, shown: hasAnyLine(l, c), dps: v * this.squad, stats: out.b ?? null, sources,
         missing: missing(l, c), canHit: u.canHit(this.target),
       };
     });

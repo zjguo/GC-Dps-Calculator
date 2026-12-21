@@ -7,18 +7,38 @@
 
   let more = $state(false);
 
-  interface Col { id: string; name: string; sub: string; dps: number | null; stats: Breakdown | null; note: string; optimal: boolean }
+  interface Col {
+    id: string; name: string; sub: string; dps: number | null; stats: Breakdown | null; sources: StatSources | null;
+    note: string; optimal: boolean;
+  }
+
+  // Every source of the Optimal column's stat rows, for their tooltips.
+  const optSources: StatSources | null = $derived.by(() => {
+    const r = app.optimal.result;
+    if (!r) return null;
+    const ctx = getCtx($state.snapshot(app.s.settings) as Settings);
+    ctx.weapon = app.isArcher ? r.weapon : 'FlameBow';
+    const rolls = app.rolls;
+    const parts = [
+      { label: 'Lines', gear: gearDict(r.sel.lines, [], [], null, rolls) },
+      { label: 'Red-line slots', gear: gearDict([], r.sel.specials, [], null, rolls) },
+      { label: 'Runes', gear: gearDict([], [], r.sel.runes, null, rolls) },
+      ...(r.sel.orb ? [{ label: orbName(r.sel.orb), gear: gearDict([], [], [], r.sel.orb, rolls) }] : []),
+    ];
+    return statSources(unitFor(app.s.unit, r), app.s.level, parts, app.target, ctx, sourceName);
+  });
 
   const cols: Col[] = $derived([
     ...app.results.map((r) => ({
       id: r.loadout.id, name: r.loadout.name, sub: '', optimal: false,
       dps: r.shown && r.canHit ? r.dps : null, stats: r.shown && r.canHit ? r.stats : null,
+      sources: r.shown && r.canHit ? r.sources : null,
       note: !r.canHit ? "can't hit" : '',
     })),
     {
       id: OPTIMAL, name: 'Optimal', optimal: true,
       sub: app.rollLoadout.loadout ? `${app.rollLoadout.loadout.name} rolls` : 'max rolls',
-      dps: app.optimal.result ? app.optimalDps : null, stats: app.optimal.result?.stats ?? null,
+      dps: app.optimal.result ? app.optimalDps : null, stats: app.optimal.result?.stats ?? null, sources: optSources,
       note: app.optimal.pending && !app.optimal.result ? '…' : !app.optimal.result ? "can't hit" : '',
     },
   ]);
@@ -50,21 +70,6 @@
   const count = (x: number | null) => (x === null ? '—' : Number.isInteger(x) ? String(x) : x.toFixed(2));
   const activeSkill = $derived(unitFor(app.s.unit).active);
 
-  // Every source of the Optimal column's stat rows, for their tooltips.
-  const optSources: StatSources | null = $derived.by(() => {
-    const r = app.optimal.result;
-    if (!r) return null;
-    const ctx = getCtx($state.snapshot(app.s.settings) as Settings);
-    ctx.weapon = app.isArcher ? r.weapon : 'FlameBow';
-    const rolls = app.rolls;
-    const parts = [
-      { label: 'Lines', gear: gearDict(r.sel.lines, [], [], null, rolls) },
-      { label: 'Red-line slots', gear: gearDict([], r.sel.specials, [], null, rolls) },
-      { label: 'Runes', gear: gearDict([], [], r.sel.runes, null, rolls) },
-      ...(r.sel.orb ? [{ label: orbName(r.sel.orb), gear: gearDict([], [], [], r.sel.orb, rolls) }] : []),
-    ];
-    return statSources(unitFor(app.s.unit, r), app.s.level, parts, app.target, ctx, sourceName);
-  });
   const trim = (x: number, d = 1) => x.toFixed(d).replace(/\.0+$/, '');
   const plusPct = (x: number) => `${x >= 0 ? '+' : '−'}${trim(Math.abs(x) * 100)}%`;
   const srcValue = (key: keyof StatSources, s: Source) =>
@@ -136,17 +141,17 @@
                 </span></button>{/if}</th>
               {#each cols as c (c.id)}
                 <td class={["num", { best: c.id === best }]}>
-                  {#if c.optimal && key && c.stats && optSources}
+                  {#if key && c.stats && c.sources}
                     <button type="button" class="tip ghost srcbtn" aria-label={`${label}: every source`}>{f(c.stats)}
                       <span class="tiptext up right">
-                        {#each optSources[key] as s}
+                        {#each c.sources[key] as s}
                           <span>{s.label}</span><span class="num">{srcValue(key, s)}</span>
                           {#each s.sub ?? [] as x}<span class="subsrc">{x.label}</span><span class="num">{plusPct(x.value)}</span>{/each}
                         {:else}
                           <span class="muted">No sources</span><span></span>
                         {/each}
                         <span class="total">Total</span><span class="num total">{f(c.stats)}</span>
-                        {#if key === 'cc' && optSources.cc.reduce((t, x) => t + x.value, 0) > 1}
+                        {#if key === 'cc' && c.sources.cc.reduce((t, x) => t + x.value, 0) > 1}
                           <span class="muted note">Capped at 100%</span>
                         {/if}
                       </span>

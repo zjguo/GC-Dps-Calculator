@@ -2,8 +2,9 @@
 import { ITEMS, ITEMSTATS, ORBS } from '../model/data';
 import {
   addOrb, candidates, lineRange, orbVal, runeRange, runeVal, statLine, townArcher, Unit,
-  type Candidates, type Gear, type Rolls, type Selection,
+  type Candidates, type Gear, type GearPart, type Rolls, type Selection,
 } from '../model/model';
+import { orbName } from './names';
 
 export interface LineEntry { stat: string; value: number | null }
 export interface RuneEntry { rune: string; value: number | null }
@@ -124,25 +125,38 @@ export function markOrb(c: Candidates, name: string, value: number | null): Mark
 }
 
 // ---------------------------------------------------------------- loadout -> gear
-export function gearOf(l: Loadout, c: Candidates): Gear {
+/** The loadout's gear split by where it comes from (each item's lines and runes, the orb), for the Results tooltips. */
+export function gearPartsOf(l: Loadout, c: Candidates, unit?: Unit): GearPart[] {
   const shape = shapeOf(c);
-  const g: Gear = {};
-  for (const item of l.items) {
+  const slots = [unit?.d.WeaponSlot ? String(unit.d.WeaponSlot) : 'Weapon', 'Accessory'];
+  const parts: GearPart[] = [];
+  l.items.forEach((item, i) => {
+    const lines: Gear = {};
+    const runes: Gear = {};
     item.lines.slice(0, shape.lines).forEach((e, row) => {
       if (e.stat && e.value !== null && markLine(c, shape, row, e) !== 'invalid') {
-        g[e.stat] = (g[e.stat] ?? 0) + toModel(statUnit(e.stat), e.value);
+        lines[e.stat] = (lines[e.stat] ?? 0) + toModel(statUnit(e.stat), e.value);
       }
     });
     for (const e of item.runes.slice(0, shape.runes)) {
       if (e.rune && e.value !== null && markRune(c, e) !== 'invalid') {
         const st = runeStat(e.rune);
-        g[st] = (g[st] ?? 0) + toModel(statUnit(st), e.value);
+        runes[st] = (runes[st] ?? 0) + toModel(statUnit(st), e.value);
       }
     }
-  }
+    parts.push({ label: `${slots[i] ?? 'Item'} lines`, gear: lines }, { label: `${slots[i] ?? 'Item'} runes`, gear: runes });
+  });
   if (l.orb.name && l.orb.value !== null && markOrb(c, l.orb.name, l.orb.value) !== 'invalid') {
+    const g: Gear = {};
     addOrb(g, l.orb.name, toModel('pct', l.orb.value));
+    parts.push({ label: orbName(l.orb.name), gear: g });
   }
+  return parts;
+}
+
+export function gearOf(l: Loadout, c: Candidates): Gear {
+  const g: Gear = {};
+  for (const p of gearPartsOf(l, c)) for (const [k, v] of Object.entries(p.gear)) g[k] = (g[k] ?? 0) + v;
   return g;
 }
 
