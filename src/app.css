@@ -1,0 +1,74 @@
+:root {
+  --bg: #16140f;
+  --panel: #24201a;
+  --panel-2: #2d2820;
+  --panel-head: #352f25;
+  --line: #4a4235;
+  --text: #ece4d4;
+  --muted: #a89c86;
+  --accent: #e07a2c;
+  --accent-2: #f3a35b;
+  --good: #7fc27a;
+  --amber: #e8b33a;
+  --bad: #e0594f;
+  --input: #1b1813;
+  --radius: 6px;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; }
+
+button, input, select { font: inherit; color: inherit; }
+
+button {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.35rem 0.75rem;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #1a120a; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--accent-2); }
+button.ghost { background: transparent; border-color: transparent; }
+button.ghost:hover:not(:disabled) { border-color: var(--line); }
+
+input, select {
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.3rem 0.45rem;
+  min-width: 0;
+}
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type='number'] { font-variant-numeric: tabular-nums; }
+input[type='checkbox'] { accent-color: var(--accent); width: 1rem; height: 1rem; margin: 0; }
+input:disabled, select:disabled { opacity: 1; color: var(--text); background: transparent; border-color: transparent; appearance: none; }
+
+.mark-invalid { border-color: var(--bad) !important; box-shadow: 0 0 0 1px var(--bad); }
+.mark-range { border-color: var(--amber) !important; box-shadow: 0 0 0 1px var(--amber); }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.panel-head {
+  background: var(--panel-head);
+  padding: 0.6rem 0.9rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+.num { font-variant-numeric: tabular-nums; }

@@ -1,0 +1,92 @@
+[
+ {
+  "resist": 0.85,
+  "poisoned": true,
+  "slowed": true,
+  "frozen": true,
+  "stunned": false,
+  "expHero": 0,
+  "expTower": 0,
+  "expArcher": 0,
+  "treasures": {
+   "PowerGlove": 11,
+   "GoldenHeart": 11,
+   "GoldBar": 11
+  },
+  "playerSkillLevels": {},
+  "cde": 26,
+  "guildLevel": 20,
+  "uniGuild": true,
+  "coloniesComplete": true,
+  "springWater": true,
+  "treeBridges": false,
+  "pwCooldown": null,
+  "sharedSand": true,
+  "saraQuickPoison": true,
+  "darkSkeleton": true,
+  "teamArcherTrio": 0.0,
+  "archerCount": 1,
+  "costumeLevel": 6
+ },
+ {
+  "resist": 0.5,
+  "poisoned": false,
+  "slowed": false,
+  "frozen": false,
+  "stunned": true,
+  "expHero": 300,
+  "expTower": 200,
+  "expArcher": 2000,
+  "treasures": {
+   "PowerGlove": 8,
+   "GoldenHeart": 9,
+   "GoldBar": 10
+  },
+  "playerSkillLevels": {
+   "Damage": 30,
+   "CritChance": 20
+  },
+  "cde": 10,
+  "guildLevel": 15,
+  "uniGuild": false,
+  "coloniesComplete": false,
+  "springWater": false,
+  "treeBridges": true,
+  "pwCooldown": 6.68,
+  "sharedSand": false,
+  "saraQuickPoison": false,
+  "darkSkeleton": false,
+  "teamArcherTrio": 2.0,
+  "archerCount": 1,
+  "costumeLevel": 3
+ },
+ {
+  "resist": 0.0,
+  "poisoned": true,
+  "slowed": true,
+  "frozen": true,
+  "stunned": false,
+  "expHero": 310,
+  "expTower": 0,
+  "expArcher": 2266,
+  "treasures": {
+   "PowerGlove": 11,
+   "GoldenHeart": 11,
+   "GoldBar": 11
+  },
+  "playerSkillLevels": {},
+  "cde": 26,
+  "guildLevel": 20,
+  "uniGuild": true,
+  "coloniesComplete": true,
+  "springWater": true,
+  "treeBridges": false,
+  "pwCooldown": 0,
+  "sharedSand": true,
+  "saraQuickPoison": true,
+  "darkSkeleton": true,
+  "teamArcherTrio": 0.0,
+  "archerCount": 1,
+  "costumeLevel": 6
+ }
+]

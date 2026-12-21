@@ -1,0 +1,114 @@
+<script lang="ts">
+  import type { Breakdown } from '../model/model';
+  import { app, OPTIMAL } from '../app/state.svelte';
+
+  let more = $state(false);
+
+  interface Col { id: string; name: string; sub: string; dps: number | null; stats: Breakdown | null; note: string; optimal: boolean }
+
+  const cols: Col[] = $derived([
+    ...app.results.map((r) => ({
+      id: r.loadout.id, name: r.loadout.name, sub: '', optimal: false,
+      dps: r.shown && r.canHit ? r.dps : null, stats: r.shown && r.canHit ? r.stats : null,
+      note: !r.canHit ? "can't hit" : '',
+    })),
+    {
+      id: OPTIMAL, name: 'Optimal', optimal: true,
+      sub: app.rollLoadout.loadout ? `${app.rollLoadout.loadout.name} rolls` : 'max rolls',
+      dps: app.optimal.result ? app.optimalDps : null, stats: app.optimal.result?.stats ?? null,
+      note: app.optimal.pending && !app.optimal.result ? '…' : !app.optimal.result ? "can't hit" : '',
+    },
+  ]);
+
+  const best = $derived.by(() => {
+    let b: Col | null = null;
+    for (const c of cols) if (!c.optimal && c.dps !== null && (!b || c.dps > (b.dps ?? 0))) b = c;
+    return b?.id ?? null;
+  });
+
+  function fmt(x: number): string {
+    if (!x) return '0';
+    for (const [d, s] of [[1e15, 'Q'], [1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']] as [number, string][]) {
+      if (Math.abs(x) >= d) return `${(x / d).toPrecision(3)}${s}`;
+    }
+    return x.toPrecision(3);
+  }
+  const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+  const signed = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`;
+
+  const ROWS: [string, (b: Breakdown) => string][] = [
+    ['Attack', (b) => fmt(b.atk)],
+    ['Increased damage', (b) => signed(b.inc + b.boss + b.fly)],
+    ['More damage', (b) => `×${b.more.toFixed(2)}`],
+    ['Crit chance', (b) => pct(b.cc)],
+    ['Crit damage', (b) => signed(b.cd)],
+    ['Attack speed', (b) => signed(b.as_inc)],
+    ['Skill DPS', (b) => fmt(b.active * app.squad)],
+  ];
+</script>
+
+<section class="panel results" aria-label="Results">
+  <div class="panel-head">
+    Results
+    {#if app.isArcher}<span class="muted small">× {app.squad} archer{app.squad > 1 ? 's' : ''}</span>{/if}
+  </div>
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th></th>
+          {#each cols as c (c.id)}
+            <th class={{ best: c.id === best, opt: c.optimal }} scope="col"
+              ><button class="link" onclick={() => (app.s.active = c.id)}>{c.name}</button>{#if c.sub}<span class="sub">{c.sub}</span>{/if}</th>
+          {/each}
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="main">
+          <th scope="row">DPS</th>
+          {#each cols as c (c.id)}
+            <td class={["num", { best: c.id === best }]} title={c.dps !== null ? Math.round(c.dps).toLocaleString() : ''}>
+              {c.dps !== null ? fmt(c.dps) : c.note || '—'}
+            </td>
+          {/each}
+        </tr>
+        <tr>
+          <th scope="row">% of Optimal</th>
+          {#each cols as c (c.id)}
+            <td class={["num", { best: c.id === best }]}>
+              {c.dps !== null && app.optimal.result && app.optimalDps > 0 ? pct(c.dps / app.optimalDps) : '—'}
+            </td>
+          {/each}
+        </tr>
+        {#if more}
+          {#each ROWS as [label, f]}
+            <tr class="detail">
+              <th scope="row">{label}</th>
+              {#each cols as c (c.id)}
+                <td class={["num", { best: c.id === best }]}>{c.stats ? f(c.stats) : '—'}</td>
+              {/each}
+            </tr>
+          {/each}
+        {/if}
+      </tbody>
+    </table>
+  </div>
+  <button class="more" onclick={() => (more = !more)} aria-expanded={more}>{more ? 'Show less ▴' : 'Show more ▾'}</button>
+</section>
+
+<style>
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 0.5rem 0.7rem; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  thead th { font-size: 0.85rem; }
+  tbody th { text-align: left; font-weight: 500; color: var(--muted); }
+  tr.main td { font-size: 1.15rem; font-weight: 700; }
+  tr.detail th, tr.detail td { font-size: 0.9rem; }
+  th.opt, td:last-child { background: #7fc27a12; }
+  .best { background: #e07a2c1f; }
+  thead th.best button { color: var(--accent-2); }
+  .link { background: none; border: none; padding: 0; font-weight: 600; color: var(--text); text-decoration: underline dotted var(--line); }
+  .sub { display: block; font-weight: 400; font-size: 0.75rem; color: var(--muted); }
+  @media (max-width: 600px) { th, td { padding: 0.45rem 0.5rem; } tr.main td { font-size: 1rem; } }
+  .more { width: 100%; border: none; border-radius: 0; background: var(--panel-head); color: var(--muted); padding: 0.45rem; }
+</style>

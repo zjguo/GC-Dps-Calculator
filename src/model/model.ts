@@ -1,0 +1,841 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Grow Castle single-target DPS model.
+//   hit = (OriginalAtk + flat) * (1 + Inc + Boss + Fly) * More * (1 + critChance * critDamage) / (1 + R)
+//   DPS = hit * (1 + incAS) / interval   (+ active skill damage / effective cooldown, poison, ...)
+import { UNITS, SKILLS, ORBS, ITEMSTATS, ITEMS, TREASURES, PSKILLS, TREE, WEAPONS, COLONIES } from './data';
+
+export const ELEMENT: Record<string, number> = { Fire: 1, Ice: 2, Lightning: 3, Poison: 4, Physical: 5 };
+export const ELEM_DMG_STAT: Record<string, string> = {
+  Fire: 'FireDamage', Ice: 'ColdDamage', Lightning: 'LightningDamage', Poison: 'PoisonDamage', Physical: 'PhysicalDamage',
+};
+export const ELEM_RUNE: Record<string, string> = {
+  Fire: 'FireDamageRune', Ice: 'ColdDamageRune', Lightning: 'LightningDamageRune', Poison: 'PoisonDamageRune',
+  Physical: 'PhysicalDamageRune',
+};
+
+const HERO_DAMAGE_PER_LEVEL = 0.1;
+const ARCHER_ATK_PER_LEVEL = 0.1275;
+const MIN_INTERVAL = 0.05;
+export const ITEM_LEVEL = 101;
+const HOURGLASS_TIME = 5 + 1;
+export const N_ITEMS = 2;
+const POISON_DOT_TIME = 2.0;
+
+export const TA_WEAPONS = ['CursedDagger', 'PoisonBow', 'FlameBow', 'FrozenBow', 'ThornBow', 'Sling'];
+
+export type Target = 'ground' | 'boss' | 'flying' | 'bossflying';
+export const BOSS_TARGETS: Target[] = ['boss', 'bossflying'];
+export const FLY_TARGETS: Target[] = ['flying', 'bossflying'];
+
+export type Gear = Record<string, number>;
+
+export interface Rolls { line: number; rune: number; orb: number }
+export const MAX_ROLLS: Rolls = { line: 1.0, rune: 0.9, orb: 0.9 };
+
+export interface Settings {
+  resist: number;
+  poisoned: boolean;
+  slowed: boolean;
+  frozen: boolean;
+  stunned: boolean;
+  expHero: number;
+  expTower: number;
+  expArcher: number;
+  treasures: Record<string, number>;
+  playerSkillLevels: Record<string, number>;
+  cde: number;
+  guildLevel: number;
+  uniGuild: boolean;
+  coloniesComplete: boolean;
+  springWater: boolean;
+  treeBridges: boolean;
+  pwCooldown: number | null; // null = computed from the account; 0 = no Pure Wizard
+  sharedSand: boolean;
+  saraQuickPoison: boolean;
+  darkSkeleton: boolean;
+  teamArcherTrio: number;
+  archerCount: number;
+  costumeLevel: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  resist: 0.85, poisoned: true, slowed: true, frozen: true, stunned: false,
+  expHero: 0, expTower: 0, expArcher: 0,
+  treasures: { PowerGlove: 11, GoldenHeart: 11, GoldBar: 11 },
+  playerSkillLevels: {}, cde: 26, guildLevel: 20, uniGuild: true, coloniesComplete: true,
+  springWater: true, treeBridges: false, pwCooldown: null, sharedSand: true,
+  saraQuickPoison: true, darkSkeleton: true, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
+};
+
+// ---------------------------------------------------------------- helpers
+function pct(v: any): number {
+  if (typeof v === 'string' && v.endsWith('%')) return parseFloat(v.slice(0, -1)) / 100;
+  return Number(v);
+}
+
+function count<T>(xs: readonly T[], x: T): number {
+  let n = 0;
+  for (const y of xs) if (y === x) n++;
+  return n;
+}
+
+export function skillMax(name: string, field = 'MaxValue'): number {
+  const d = SKILLS[name] ?? {};
+  const alt = field.replace('Max', 'Base');
+  const v = field in d ? d[field] : (alt in d ? d[alt] : 0);
+  return v || 0;
+}
+
+export function applyMod(value: number, mod: any): number {
+  if (!mod) return value;
+  const op = mod.operation, v = mod.value;
+  return op === 'Set' ? v : op === 'Add' ? value + v : value * (1 + v);
+}
+
+// ---------------------------------------------------------------- passive tree
+const treeKey = (el: number, stat: string) => `${el}|${stat}`;
+
+function treeValues(withBridges: boolean): Map<string, number> {
+  const out = new Map<string, number>();
+  const walk = (node: any, branch: string) => {
+    for (const nd of node.nodes ?? []) {
+      if (nd.targetUnitCode) continue;
+      if (branch === 'Bridge' && !withBridges) continue;
+      for (const s of nd.stats ?? []) {
+        if (s.type !== 0 || s.name === 'Text') continue;
+        const k = treeKey(nd.element ?? 0, s.name);
+        out.set(k, (out.get(k) ?? 0) + pct(s.value));
+      }
+    }
+    for (const c of node.children ?? []) walk(c, node === TREE.root ? c.name : branch);
+  };
+  walk(TREE.root, '');
+  return out;
+}
+
+interface TreeSkill { name: string; vtype: number; unit: number; value: number }
+const TREE_SKILL: TreeSkill[] = (() => {
+  const acc = new Map<string, TreeSkill>();
+  const walk = (node: any) => {
+    for (const nd of node.nodes ?? []) {
+      for (const s of nd.stats ?? []) {
+        if (s.type === 1) {
+          const unit = nd.targetUnitCode || 0;
+          const k = `${s.name}|${s.valueType}|${unit}`;
+          const e = acc.get(k) ?? { name: s.name, vtype: s.valueType, unit, value: 0 };
+          e.value += pct(s.value);
+          acc.set(k, e);
+        }
+      }
+    }
+    for (const c of node.children ?? []) walk(c);
+  };
+  walk(TREE.root);
+  return [...acc.values()];
+})();
+
+const tskillCache = new Map<string, number>();
+export function tskill(name: string, vtype: number): number {
+  const k = `${name}|${vtype}`;
+  let v = tskillCache.get(k);
+  if (v === undefined) {
+    v = 0;
+    for (const e of TREE_SKILL) if (e.name === name && e.vtype === vtype && !e.unit) v += e.value;
+    tskillCache.set(k, v);
+  }
+  return v;
+}
+
+const tcountCache = new Map<string, number>();
+function tcount(name: string, unit: Unit): number {
+  const code = unit.d.Code, origin = originCode(unit.d.Name);
+  const k = `${name}|${code}|${origin}`;
+  let v = tcountCache.get(k);
+  if (v === undefined) {
+    v = 0;
+    for (const e of TREE_SKILL) {
+      if (e.name === name && e.vtype === 1 && (!e.unit || e.unit === code || e.unit === origin)) v += e.value;
+    }
+    tcountCache.set(k, v);
+  }
+  return v;
+}
+
+function skillCount(unit: Unit, skill: string, mods: any): number {
+  return applyMod(SKILLS[skill]?.TargetCount ?? 1, (mods ?? {}).Count) + tcount(skill, unit);
+}
+
+// ---------------------------------------------------------------- Hourglass
+const hgCache = new Map<string, [number, number]>();
+export function hourglassSim(cd: number, period: number, dur = 0.0, reduce = HOURGLASS_TIME, horizon = 3000.0): [number, number] {
+  if (!period || cd <= 0) return [cd, cd > 0 ? Math.min(1.0, dur / cd) : 1.0];
+  const key = `${cd}|${period}|${dur}|${reduce}|${horizon}`;
+  const hit = hgCache.get(key);
+  if (hit) return hit;
+  let totCd = 0, totUp = 0;
+  const phases = 16;
+  for (let i = 0; i < phases; i++) {
+    let t = 0.0, left = cd, nxt = period * i / phases;
+    const casts = [0.0];
+    while (t < horizon) {
+      if (nxt < t + left) {
+        left -= nxt - t;
+        t = nxt;
+        left = Math.max(0.0, left - reduce);
+        nxt += period;
+        if (left <= 0) {
+          casts.push(t);
+          left = cd;
+        }
+      } else {
+        t += left;
+        casts.push(t);
+        left = cd;
+      }
+    }
+    let covered = 0;
+    for (let j = 0; j + 1 < casts.length; j++) covered += Math.min(casts[j + 1] - casts[j], dur);
+    const last = casts[casts.length - 1];
+    totCd += last / Math.max(casts.length - 1, 1);
+    totUp += covered / last;
+  }
+  const res: [number, number] = [totCd / phases, totUp / phases];
+  hgCache.set(key, res);
+  return res;
+}
+
+// ---------------------------------------------------------------- units
+const ACTIVE: Record<string, string> = {
+  Strafe: 'strafe', StrangeStrafe: 'strafe', SlashingClaws: 'strafe',
+  QuickCharge: 'asbuff', HasteSquad: 'asbuff',
+  Ceres: 'nuke', Meteor: 'nuke', Volcano: 'nuke', Earthquake: 'nuke', Slash: 'nuke',
+  GiantTornado: 'nuke', WideTornado: 'nuke', WaterBlast: 'nuke', WaterSpear: 'nuke',
+  FrozenSpike: 'nuke', ThunderStorm: 'nuke', Blizzard: 'nuke', ArrowRain: 'nuke',
+  Bombard: 'nuke', PoisonCloud: 'nuke', ShadowAttack: 'nuke', KrakenAttack: 'nuke',
+  AutoStrafe: 'strafe', Rampage: 'nuke', MountainFury: 'nuke', PoisonDrone: 'nuke', BallistaSentry: 'nuke',
+  VenomBlast: 'nuke', WildFury: 'nuke', DrillBurst: 'nuke', Frost: 'nuke',
+  TNTFactory: 'asbuff',
+};
+const MULTI_HIT_NUKES = new Set(['Meteor', 'Ceres', 'Slash', 'PoisonDrone', 'Blizzard']);
+
+let parentsCache: Map<string, string> | null = null;
+function parents(): Map<string, string> {
+  if (!parentsCache) {
+    parentsCache = new Map();
+    for (const [k, v] of Object.entries(UNITS)) {
+      for (const p of (v as any).Promos ?? []) parentsCache.set(typeof p === 'string' ? p : p.name, k);
+    }
+  }
+  return parentsCache;
+}
+
+const originCache = new Map<string, number>();
+export function originCode(name: string): number {
+  let v = originCache.get(name);
+  if (v === undefined) {
+    const parent = parents();
+    let n = name;
+    while (parent.has(n)) n = parent.get(n)!;
+    v = UNITS[n].Code as number;
+    originCache.set(name, v);
+  }
+  return v;
+}
+
+export type UnitKind = 'Hero' | 'Tower' | 'Leader' | 'TownArcher';
+
+export class Unit {
+  name: string;
+  d: any;
+  tower: boolean;
+  commander: boolean;
+  archer = false;
+  damage: number;
+  interval: number;
+  element: string | null;
+  cls: string | null;
+  attackType: string;
+  weaponSlot: string | null;
+  passives: string[];
+  passiveMods: Record<string, any>;
+  auto: any;
+  weapon: string;
+  active: string | undefined;
+  mods: any;
+  maxLevel: number;
+  bow: boolean;
+  weaponType: string | undefined;
+  layout: [number, number, number] | null = null;
+
+  constructor(name: string) {
+    const d = UNITS[name];
+    this.name = name;
+    this.d = d;
+    this.tower = d.Type === 'Tower';
+    this.commander = d.Type === 'Commander';
+    this.damage = d.Damage || 0;
+    this.interval = d.AttackSpeed || 0;
+    this.element = d.Element ?? null;
+    this.cls = d.Class ?? null;
+    this.attackType = d.AttackType || 'All';
+    this.weaponSlot = d.WeaponSlot ?? null;
+    this.passives = (d.PassiveSkills ?? []).map((p: any) => p.name);
+    this.passiveMods = Object.fromEntries((d.PassiveSkills ?? []).map((p: any) => [p.name, p.Modifiers || {}]));
+    const act = d.ActiveSkill || d.AutoSkill || {};
+    this.auto = d.ActiveSkill ? (d.AutoSkill || {}) : {};
+    this.weapon = d.Weapon || '';
+    this.active = act.name;
+    this.mods = act.Modifiers || {};
+    this.maxLevel = d.MaxLevel || 0;
+    const w = d.Weapon || '';
+    this.bow = ['Bow', 'ViperBow', 'IgnisBow'].includes(w) || WEAPONS[w]?.BaseWeapon === 'Bow';
+    this.weaponType = WEAPONS[w]?.Type;
+  }
+
+  get kind(): UnitKind {
+    return this.archer ? 'TownArcher' : this.tower ? 'Tower' : this.commander ? 'Leader' : 'Hero';
+  }
+
+  canHit(target: Target): boolean {
+    if (this.attackType === 'Ground') return target !== 'flying';
+    if (this.attackType === 'Fly') return FLY_TARGETS.includes(target);
+    return true;
+  }
+
+  activeKind(): string | undefined {
+    return this.active ? ACTIVE[this.active] : undefined;
+  }
+}
+
+export function townArcher(weapon: string, layout: [number, number, number] | null = null): Unit {
+  const u = new Unit('ArcherSquad');
+  u.name = 'TownArcher';
+  u.archer = true;
+  u.tower = true;
+  u.element = TREASURES[weapon]?.Element ?? null;
+  u.layout = layout;
+  return u;
+}
+
+/** Units the app offers: max-promotion heroes and towers, and leaders; no summoners, no non-damage units. */
+export function appUnits(): string[] {
+  const out: string[] = [];
+  const names = Object.entries(UNITS)
+    .filter(([, v]) => ['Hero', 'Tower'].includes(v.Type) && !v.Promos && v.PriceType !== 'Crystal')
+    .map(([k]) => k)
+    .concat(Object.entries(UNITS).filter(([, v]) => v.Type === 'Commander').map(([k]) => k));
+  for (const k of names) {
+    const u = new Unit(k);
+    if (u.cls === 'Summoner' || !u.damage || !u.interval) continue;
+    out.push(k);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- account context
+export class Ctx {
+  s: Settings;
+  tree: Map<string, number>;
+  quickPoison: number;
+  pskill: Record<string, number>;
+  exp: Record<string, number>;
+  treasureLevels: Record<string, number>;
+  archerTraining: number;
+  heroTraining: number;
+  springWater: number;
+  guildCooldown: number;
+  guildLeaderDamage: number;
+  guildTowerDamage: number;
+  colony: Record<string, number>;
+  costume: number;
+  teamTrio: number;
+  archerBonus: number;
+  archerPbCc: number;
+  archerPbCd: number;
+  weapon: string | null = null;
+  pwCooldown: number;
+  private tcache = new Map<string, number>();
+
+  constructor(s: Settings) {
+    this.s = s;
+    this.tree = treeValues(s.treeBridges);
+    this.quickPoison = s.saraQuickPoison ? SKILLS.QuickPoison.MaxValue : 0.0;
+    const lv: Record<string, number> = {};
+    for (const [k, v] of Object.entries(PSKILLS)) if (v.Type === 'Player') lv[k] = v.MaxLevel ?? 0;
+    for (const o of Object.values(ORBS)) {
+      if (o.Type === 'PassiveSkill') {
+        const sk = String(o.Stat).split('Skill').join('').split('Atk').join('Damage');
+        if (sk in lv) lv[sk] += 1;
+      }
+    }
+    Object.assign(lv, s.playerSkillLevels);
+    const cde = Math.min(s.cde, 25) + (s.cde > 25 ? 1 : 0);
+    lv.Cooldown = Math.min(PSKILLS.Cooldown.MaxLevel + cde, 50);
+    this.pskill = {};
+    for (const k of Object.keys(lv)) this.pskill[k] = (lv[k] ?? 0) * PSKILLS[k].LevelPerValue;
+    const expLv: Record<string, number> = { ExpHeroDamage: s.expHero, ExpTowerDamage: s.expTower, ExpArcherDamage: s.expArcher };
+    this.exp = {};
+    for (const k of Object.keys(expLv)) this.exp[k] = (expLv[k] ?? 0) * PSKILLS[k].LevelPerValue;
+    this.treasureLevels = { PowerGlove: 11, GoldenHeart: 11, GoldBar: 11, ...s.treasures };
+    this.archerTraining = s.uniGuild ? SKILLS.ArcherTraining.MaxValue : 0.0;
+    this.heroTraining = s.uniGuild ? SKILLS.HeroTraining.MaxValue : 0.0;
+    this.springWater = s.springWater ? SKILLS.WaterDrop.MaxValue : 0.0;
+    this.guildCooldown = PSKILLS.GuildCooldown.LevelPerValue * s.guildLevel;
+    this.guildLeaderDamage = PSKILLS.GuildLeaderDamage.LevelPerValue * s.guildLevel;
+    this.guildTowerDamage = PSKILLS.GuildTowerDamage.LevelPerValue * s.guildLevel;
+    const col: Record<string, number> = {};
+    if (s.coloniesComplete) {
+      for (const v of Object.values(COLONIES)) col[v.Type] = (col[v.Type] ?? 0) + v.ExtraValue;
+    }
+    this.colony = col;
+    this.costume = 0.01 * (s.costumeLevel - 1);
+    this.teamTrio = s.teamArcherTrio;
+    this.archerBonus = s.darkSkeleton ? 0.1 : 0.0;
+    // Dark Skeleton III's Pointed Bone on the town archers comes with the same teammate
+    this.archerPbCc = s.darkSkeleton ? 0.2 : 0.0;
+    this.archerPbCd = s.darkSkeleton ? 1.0 : 0.0;
+    this.pwCooldown = 0;
+    this.pwCooldown = s.pwCooldown ?? this.cooldown(new Unit('PureWizard'), {}, false);
+  }
+
+  t(stat: string, el = 0): number {
+    return this.tree.get(treeKey(el, stat)) ?? 0;
+  }
+
+  treasure(stat: string): number {
+    const key = `${this.weapon}|${stat}`;
+    let v = this.tcache.get(key);
+    if (v === undefined) {
+      v = 0;
+      const names = Object.keys(this.treasureLevels).concat(this.weapon ? [this.weapon] : []);
+      for (const n of names) {
+        const t = TREASURES[n];
+        const lvl = this.treasureLevels[n] ?? (t.MaxLevel ?? 1);
+        for (const [k, st] of Object.entries(t)) {
+          if (k.startsWith('Stat') && (st as any).Name === stat) {
+            v += ((st as any).Value ?? 0) + ((st as any).LevelPerValue ?? 0) * (lvl - 1);
+          }
+        }
+      }
+      this.tcache.set(key, v);
+    }
+    return v;
+  }
+
+  telem(element: string | null, stat: string): number {
+    const el = element && element in ELEMENT ? ELEMENT[element] : -1;
+    return this.tree.get(treeKey(el, stat)) ?? 0;
+  }
+
+  tclass(unit: Unit, stat: string): number {
+    return unit.cls === 'Summoner' ? this.t(stat, 6) : 0.0;
+  }
+
+  cooldown(unit: Unit, gear: Gear, hourglass = true, skill?: string, mods?: any): number {
+    skill = skill ?? unit.active;
+    mods = mods ?? unit.mods;
+    const base = applyMod(skillMax(skill ?? '', 'Cooldown'), mods.Cooldown);
+    const floor = Math.max(applyMod(SKILLS[skill ?? '']?.MaxCooldown ?? 0, mods.MaxCooldown), 1.0);
+    let cd = base / (1 + (this.pskill.Cooldown ?? 0) + this.springWater + this.guildCooldown);
+    cd -= this.s.sharedSand && !unit.commander ? 1.0 : 0.0;
+    cd *= 1 - (gear.Cooldown ?? 0);
+    cd -= gear.CooldownInt ?? 0;
+    cd = Math.min(Math.max(floor, cd), 9999);
+    if (hourglass && this.hourglassApplies(unit)) cd = hourglassSim(cd, this.pwCooldown)[0];
+    return cd;
+  }
+
+  hourglassApplies(unit: Unit): boolean {
+    return Boolean(this.pwCooldown) && !unit.commander && !unit.archer;
+  }
+
+  uptime(unit: Unit, gear: Gear, dur: number): number {
+    if (!dur) return 0.0;
+    const raw = this.cooldown(unit, gear, false);
+    if (this.hourglassApplies(unit)) return hourglassSim(raw, this.pwCooldown, dur)[1];
+    return Math.min(1.0, dur / raw);
+  }
+}
+
+// ---------------------------------------------------------------- gear
+export function lineRange(name: string): [number, number] {
+  const s = ITEMSTATS[name];
+  const up = (ITEM_LEVEL - 1) * (s.UpgradePerValue ?? 0);
+  return [0.8 * s.BaseMax + up, s.BaseMax + up];
+}
+
+export function statLine(name: string, roll: number): number {
+  const s = ITEMSTATS[name];
+  const up = (ITEM_LEVEL - 1) * (s.UpgradePerValue ?? 0);
+  return 0.8 * s.BaseMax + up + roll * 0.2 * s.BaseMax;
+}
+
+export function runeRange(name: string): [number, number] {
+  const a = ITEMS[name].AbleStat;
+  return [a.OverridedMin, a.OverridedMax];
+}
+
+export function runeVal(name: string, roll: number): number {
+  const a = ITEMS[name].AbleStat;
+  return a.OverridedMin + roll * (a.OverridedMax - a.OverridedMin);
+}
+
+export function orbVal(name: string, roll: number): number {
+  const o = ORBS[name];
+  return o.MinValue + roll * (o.MaxValue - o.MinValue);
+}
+
+export interface Candidates {
+  normal: string[];
+  third: string[];
+  red: string[];
+  runes: string[];
+  orbs: string[];
+  nLines: number;
+  nSpecial: number;
+  nRunes: number;
+}
+
+export function candidates(unit: Unit): Candidates {
+  const normal = ['DamagePercent', 'AttackSpeed', 'CritChance', 'CritDamage'];
+  if (unit.element && unit.element in ELEM_DMG_STAT) normal.push(ELEM_DMG_STAT[unit.element]);
+  const hasCdActive = unit.activeKind() !== undefined;
+  if (hasCdActive) normal.push('Cooldown');
+  const red = ['BossDamage', 'AirDamage', ...(hasCdActive ? ['CooldownInt'] : []),
+    ...(unit.bow && unit.cls === 'Archer' ? ['MultipleShot'] : [])];
+  const third = [...normal, ...red];
+  const runes = ['DamageRune', 'DamageFlatRune', 'AttackSpeedRune', 'CritDamageRune', 'BossDamageRune'];
+  if (unit.element && unit.element in ELEM_RUNE) runes.push(ELEM_RUNE[unit.element]);
+  if (unit.element === 'Poison' && !unit.archer) runes.push('PoisonStackRune');
+  const ak = unit.activeKind();
+  if (ak && ['asbuff', 'dmgbuff', 'strafe'].includes(ak) && SKILLS[unit.active ?? '']?.SupportSkillDurationRune) {
+    runes.push('SkillDurationRune');
+  }
+  const orbs = Object.entries(ORBS)
+    .filter(([, o]) => o.Type === 'Passive'
+      && !['CrisisDamage', 'StaticFieldDamage', 'CooldownChance', 'ManaRepair'].includes(o.Stat)
+      && (!o.RequiredElement || o.RequiredElement === unit.element))
+    .map(([k]) => k);
+  let [nLines, nSpecial, nRunes] = unit.tower ? [4, 2, 2] : [4, 2, 4];
+  if (unit.layout) [nLines, nSpecial, nRunes] = unit.layout;
+  return { normal, third, red, runes, orbs, nLines, nSpecial, nRunes };
+}
+
+/** Gear stat totals from a selection rolled at `rolls` (optimizer view). */
+export function gearDict(lines: readonly string[], specials: readonly string[], runes: readonly string[],
+  orb: string | null, rolls: Rolls): Gear {
+  const g: Gear = {};
+  for (const s of [...lines, ...specials]) g[s] = (g[s] ?? 0) + statLine(s, rolls.line);
+  for (const r of runes) {
+    const st = ITEMS[r].AbleStat.Stat;
+    g[st] = (g[st] ?? 0) + runeVal(r, rolls.rune);
+  }
+  if (orb) addOrb(g, orb, orbVal(orb, rolls.orb));
+  return g;
+}
+
+export function addOrb(g: Gear, orb: string, value: number): void {
+  const o = ORBS[orb];
+  const k = 'orb:' + o.Stat;
+  g[k] = (g[k] ?? 0) + value;
+  if (o.FixedStat) {
+    const f = 'orb:' + o.FixedStat;
+    g[f] = (g[f] ?? 0) + o.FixedValue;
+  }
+}
+
+// ---------------------------------------------------------------- DPS
+export interface Breakdown {
+  orig: number; flat: number; exp: number; atk: number; inc: number; boss: number; fly: number; more: number;
+  cc: number; cd: number; crit: number; resist: number; hit: number; as_inc: number; rate: number;
+  basic: number; active: number; cooldown: number | null; kind: string | undefined; arrows: number;
+  blessed: number; soul: number; poison: number; state: number; fly_tree: number;
+}
+
+function strafeMult(unit: Unit): number {
+  if (unit.cls === 'Archer' || originCode(unit.d.Name) === 17) return 0.5;
+  if (originCode(unit.d.Name) === 144) return 1 / 3;
+  return 1.0;
+}
+
+export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, out?: { b?: Breakdown }): number {
+  if (!unit.damage || !unit.interval || !unit.canHit(target)) return 0.0;
+  const el = unit.element;
+  const archer = unit.archer;
+  const isEl = el !== null && el in ELEMENT;
+  const g = (k: string) => gear[k] ?? 0;
+  let orig: number, exp: number;
+  if (archer) {
+    orig = 3 + ARCHER_ATK_PER_LEVEL * level;
+    exp = ctx.exp.ExpArcherDamage;
+  } else {
+    orig = unit.damage * (1 + HERO_DAMAGE_PER_LEVEL * (level - 1));
+    exp = ctx.exp[unit.tower ? 'ExpTowerDamage' : 'ExpHeroDamage'];
+  }
+  const flat = g('DamageFlat');
+  const atk = orig + flat + exp;
+
+  const masteryKey: Record<string, string> = {
+    Fire: 'FireMastery', Ice: 'IceMastery', Lightning: 'LightningMastery', Poison: 'PoisonMastery', Physical: 'PhysicalMastery',
+  };
+  const mastery = ctx.pskill[masteryKey[el ?? ''] ?? ''] ?? 0;
+  let inc = mastery + (ctx.pskill.Damage ?? 0) + g('DamagePercent') + g(ELEM_DMG_STAT[el ?? ''] ?? '-');
+  if (unit.commander) inc += ctx.guildLeaderDamage;
+  if (!archer) {
+    inc += ctx.pskill.HeroDamage ?? 0;
+    if (unit.cls === 'AttackMage' && unit.passives.includes('ElementalFusion') && ctx.t('ElementalFusion') > 0) {
+      inc += applyMod(skillMax('ElementalFusion', 'BaseValue'), unit.passiveMods.ElementalFusion.Value);
+    }
+    if (unit.weaponType) inc += ctx.t(unit.weaponType + 'Damage');
+  } else {
+    inc += ctx.costume;
+  }
+
+  let boss = 0, fly = 0;
+  if (BOSS_TARGETS.includes(target)) {
+    boss = g('BossDamage') + (unit.passives.includes('BossHunter') ? skillMax('BossHunter') : 0);
+  }
+  if (FLY_TARGETS.includes(target)) {
+    fly = g('AirDamage') + (unit.passives.includes('WingCutter') ? skillMax('WingCutter') : 0) + (el === 'Lightning' ? 2.0 : 0);
+  }
+
+  let more: number;
+  if (archer) {
+    const prod = (1 + ctx.telem(el, 'Damage'))
+      * (1 + ctx.treasure('MoreDamage') + ctx.treasure('ArcherMoreDamage'))
+      * (1 + ctx.t('AllUnitDamage'))
+      * (1 + g('orb:DamagePercent'))
+      * (1 + ctx.archerTraining);
+    more = prod + ctx.archerBonus;
+  } else {
+    const wdpl = ctx.t((unit.weaponSlot ?? '') + 'DamagePerLevel') * (ITEM_LEVEL - 1);
+    const mpd = ctx.telem(el, 'DamagePerMPCost') * Math.max(0.0, -ctx.telem(el, 'MPCost'));
+    more = (1 + ctx.telem(el, 'Damage') + mpd)
+      * (1 + ctx.treasure('MoreDamage'))
+      * (1 + g('orb:DamagePercent'))
+      * (1 + ctx.t('AllUnitDamage'))
+      * (1 + wdpl)
+      * (1 + ctx.tclass(unit, 'Damage'))
+      * (1 + (unit.commander ? ctx.t('CommanderAtk') : 0))
+      * (1 + (unit.tower ? ctx.guildTowerDamage : ctx.heroTraining))
+      * (1 + (unit.tower ? (ctx.colony.TowerDamage ?? 0) : 0));
+  }
+
+  let cc = (ctx.pskill.CritChance ?? 0) + g('CritChance') + g('orb:CritChance')
+    + ctx.telem(el, 'CritChance') + ctx.tclass(unit, 'CritChance')
+    + (archer ? ctx.treasure('ArcherCritChance') + ctx.treasure('CritChance') : ctx.treasure('HeroCritChance'));
+  if (archer) cc += ctx.archerPbCc;
+  cc = Math.min(cc, 1.0);
+  let selfCd = 0;
+  for (const p of unit.passives) {
+    if (SKILLS[p]?.Buff === 'CritDamage') selfCd += applyMod(skillMax(p), unit.passiveMods[p].Value);
+  }
+  let cd = (ctx.pskill.CritDamage ?? 0) + g('CritDamage') + g('orb:CritDamage')
+    + ctx.telem(el, 'CritDamage') + ctx.tclass(unit, 'CritDamage')
+    + (archer ? ctx.costume + ctx.archerPbCd : 0)
+    + selfCd
+    + (unit.passives.includes('HeadShot')
+      ? applyMod(skillMax('HeadShot'), unit.passiveMods.HeadShot.Value) + tskill('HeadShot', 2) : 0);
+  if (unit.tower && !archer) cd += ctx.colony.TowerCritDamage ?? 0;
+  const crit = 1 + cc * cd;
+
+  let resist = isEl ? ctx.s.resist : 0.0;
+  let state = 1.0;
+  if (ctx.s.poisoned && isEl) resist -= ctx.t('DamageToPoisoned');
+  if (ctx.s.slowed) state *= 1 + ctx.t('DamageToSlowed');
+  if (ctx.s.frozen) state *= 1 + ctx.t('DamageToFrozen');
+  if (ctx.s.stunned) state *= 1 + ctx.t('StunDamage');
+  const flyTree = 1 + (FLY_TARGETS.includes(target) ? ctx.t('DamageToFlying') : 0);
+  const blessed = archer ? 1 + skillMax('BlessingOfHaste') : 1.0;
+  const hit = atk * (1 + inc + boss + fly) * more * crit * flyTree * blessed * state / (1 + resist);
+
+  let asInc = g('AttackSpeed') + g('orb:AttackSpeed') + ctx.telem(el, 'AttackSpeed')
+    + (archer ? ctx.treasure('ArcherAttackSpeed') + (ctx.pskill.WindArrow ?? 0) : 0)
+    + (unit.passives.includes('DualPistols') ? skillMax('DualPistols') : 0)
+    + (!archer && originCode(unit.d.Name) === 87 ? ctx.t('ElfAttackSpeed') : 0);
+  if (unit.tower && !archer) asInc += ctx.colony.TowerSpeed ?? 0;
+  if (!archer && unit.cls === 'Archer') {
+    let trio = ctx.teamTrio;
+    if (unit.passives.includes('ArcherTrio') && ctx.t('ArcherTrio') > 0) {
+      trio = Math.max(trio, applyMod(skillMax('ArcherTrio'), unit.passiveMods.ArcherTrio.Value));
+    }
+    asInc += trio;
+  }
+
+  const rate = (extra: number, intervalMult = 1.0) =>
+    1 / Math.max(unit.interval * intervalMult / (1 + asInc + extra), MIN_INTERVAL);
+
+  let arrows = 1, arrowsStrafe = 1;
+  if (unit.bow && !archer) {
+    if (unit.cls === 'Archer') {
+      const ms = unit.passives.includes('MultipleShot')
+        ? skillCount(unit, 'MultipleShot', unit.passiveMods.MultipleShot) : 0;
+      arrows = 1 + Math.trunc(ctx.t('ArcherMultipleShot') + g('MultipleShot') + ms);
+    }
+    arrowsStrafe = 1 + Math.trunc(ctx.t('StrafeArrowCount'));
+  }
+  if (unit.weapon === 'Rock') arrows = arrowsStrafe = 1 + Math.trunc(ctx.t('ExtraRock'));
+  if (unit.passives.includes('ThunderHammer') && ctx.t('MultiStrikeZeus') > 0) {
+    arrows = arrowsStrafe = skillCount(unit, 'ThunderHammer', unit.passiveMods.ThunderHammer) * skillMax('ThunderHammer');
+  }
+  if (unit.weapon === 'Lightning' && unit.passives.includes('ChainLightning')) {
+    const chains = skillCount(unit, 'ChainLightning', unit.passiveMods.ChainLightning) + ctx.t('ExtraChainLightning');
+    const hits = ctx.t('ChainLightningMultiHitChance') >= 1 ? Math.min(chains, 3) : 1;
+    const v = applyMod(skillMax('ChainLightning'), unit.passiveMods.ChainLightning.Value) + tskill('ChainLightning', 2);
+    arrows = arrowsStrafe = hits * v;
+  }
+  if (unit.passives.includes('BombArrow')) {
+    const bomb = applyMod(skillMax('BombArrow'), unit.passiveMods.BombArrow.Value) + tskill('BombArrow', 2);
+    arrows *= 1 + bomb;
+    arrowsStrafe *= 1 + bomb;
+  }
+  if (unit.weapon === 'Claw') {
+    const dc = Math.min(ctx.t('DoubleClaws'), 1.0);
+    arrows *= 1 + dc;
+    arrowsStrafe *= 1 + dc;
+  }
+
+  const basic = hit * rate(0) * arrows;
+  let act = 0.0;
+  const kind = unit.activeKind();
+  let cdn: number | null = null;
+  let v = 0, up = 0;
+  if (kind) {
+    const activeName = unit.active!;
+    cdn = ctx.cooldown(unit, gear);
+    v = applyMod(skillMax(activeName), unit.mods.Value) + tskill(activeName, 2);
+    let t = applyMod(skillMax(activeName, 'MaxTime'), unit.mods.Time);
+    if (t) {
+      t += tskill(activeName, 3);
+      if (SKILLS[activeName]?.SupportSkillDurationRune) t += Math.min(g('SkillDuration'), 0.8);
+    }
+    up = t ? ctx.uptime(unit, gear, t) : 0.0;
+    if (archer) up = 1.0;
+    if (kind === 'nuke') {
+      const sCrit = 1 + Math.min(cc + tskill(activeName, 7), 1.0) * (cd + tskill(activeName, 8));
+      let n = MULTI_HIT_NUKES.has(activeName) ? skillCount(unit, activeName, unit.mods) : 1;
+      if (activeName === 'Meteor' && ctx.t('MeteorTargeting') < 1) n = 1;
+      act = n * v * hit / crit * sCrit / cdn;
+    } else if (kind === 'asbuff') {
+      act = hit * (rate(v) - rate(0)) * up * arrows;
+    } else if (kind === 'strafe') {
+      const claw = unit.weapon === 'Claw' || unit.bow ? v : 1.0;
+      act = hit * (rate(0, strafeMult(unit)) * arrowsStrafe * claw - rate(0) * arrows) * up;
+    } else if (kind === 'dmgbuff') {
+      act = basic * (v - 1) * up;
+    }
+  }
+  let soul = 0.0;
+  if (unit.passives.includes('SoulConsume') && unit.auto.name === 'HoneyTrap') {
+    const sv = applyMod(skillMax('SoulConsume'), (unit.passiveMods.SoulConsume ?? {}).Value) + tskill('SoulConsume', 2);
+    const amods = unit.auto.Modifiers || {};
+    const hcd = ctx.cooldown(unit, gear, false, 'HoneyTrap', amods);
+    let ht = applyMod(skillMax('HoneyTrap', 'MaxTime'), amods.Time) + tskill('HoneyTrap', 3);
+    ht += Math.min(g('SkillDuration'), 0.8);
+    soul = sv * hit * Math.min(1.0, ht / hcd);
+    act += soul;
+  }
+  if (unit.active === 'PoisonDrone') {
+    const dv = applyMod(skillMax('PoisonDrone'), unit.mods.Value) + tskill('PoisonDrone', 2);
+    act += basic * ctx.t('SummonDroneOnAttack') * dv;
+  }
+  if (unit.auto.name === 'AutoThunderBolts') {
+    const amods = unit.auto.Modifiers || {};
+    const bv = applyMod(skillMax('AutoThunderBolts'), amods.Value) + tskill('AutoThunderBolts', 2);
+    const bn = skillCount(unit, 'AutoThunderBolts', amods);
+    let bcd = ctx.cooldown(unit, gear, false, 'AutoThunderBolts', amods);
+    if (kind === 'asbuff' && (unit.active === 'QuickCharge' || unit.active === 'TNTFactory')) bcd /= 1 + v * up;
+    act += bn * bv * hit / bcd;
+  }
+  let poison = 0.0;
+  let pr = 0.0;
+  const st = archer ? 0 : g('PoisonStack');
+  const direct = basic + act;
+  if (el === 'Poison' && ctx.telem(el, 'Poison') > 0) {
+    const k = ctx.telem(el, 'PoisonDoT') + ctx.t('PoisonDamagePerBoost') * st;
+    const r = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.t('PoisonInstantDamagePerBoost') * st + ctx.quickPoison));
+    poison = k * (r * direct + (1 - r) * Math.min(direct, hit / POISON_DOT_TIME));
+    pr = r;
+  }
+  if (archer && ctx.weapon === 'PoisonBow') {
+    const bow = ctx.treasure('ArcherPoisonDamage') * atk * (1 + inc + boss + fly) * more * blessed
+      * (1 + ctx.t('PoisonDamagePerBoost') * st);
+    const n = direct / hit;
+    const r = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.quickPoison));
+    if (el === 'Poison' && ctx.telem(el, 'Poison') > 0) {
+      poison += bow * pr * n;
+    } else {
+      poison = bow * (r * n + (1 - r) * Math.min(n, 1 / POISON_DOT_TIME));
+    }
+  }
+  act += poison;
+  if (out) {
+    out.b = {
+      orig, flat, exp, atk, inc, boss, fly, more, cc, cd, crit, resist: 1 + resist, hit, as_inc: asInc,
+      rate: rate(0), basic, active: act, cooldown: cdn, kind, arrows, blessed, soul, poison, state, fly_tree: flyTree,
+    };
+  }
+  return basic + act;
+}
+
+// ---------------------------------------------------------------- optimizer
+export function* multisets<T>(items: readonly T[], k: number): Generator<T[]> {
+  if (!items.length || !k) {
+    yield [];
+    return;
+  }
+  const n = items.length;
+  const idx = new Array<number>(k).fill(0);
+  while (true) {
+    yield idx.map((i) => items[i]);
+    let i = k - 1;
+    while (i >= 0 && idx[i] === n - 1) i--;
+    if (i < 0) return;
+    const v = idx[i] + 1;
+    for (let j = i; j < k; j++) idx[j] = v;
+  }
+}
+
+export interface Selection { lines: string[]; specials: string[]; runes: string[]; orb: string | null }
+export interface OptimizeResult { dps: number; sel: Selection }
+
+export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, rolls: Rolls): OptimizeResult {
+  const c = candidates(unit);
+  let bestV = -1;
+  let best: Selection | null = null;
+  let runesSel: string[] = c.nRunes ? new Array(c.nRunes).fill('DamageRune') : [];
+  let orbSel: string | null = c.orbs.length ? c.orbs[0] : null;
+  const same = (a: Selection | null, b: Selection | null) => JSON.stringify(a) === JSON.stringify(b);
+  for (let iter = 0; iter < 3; iter++) {
+    const prev = best;
+    for (const ln of multisets(c.normal, c.nLines)) {
+      for (const sp of multisets(c.third, c.nSpecial)) {
+        if (count(sp, 'MultipleShot') > (unit.weaponSlot === 'Bow' ? 2 : 1)) continue;
+        if (count(ln, 'Cooldown') + count(sp, 'Cooldown') + count(sp, 'CooldownInt') > 2 * c.nSpecial) continue;
+        const both = [...ln, ...sp];
+        if (both.some((x) => count(both, x) > 2 * N_ITEMS)) continue;
+        const v = dps(unit, level, gearDict(ln, sp, runesSel, orbSel, rolls), target, ctx);
+        if (v > bestV) {
+          bestV = v;
+          best = { lines: ln, specials: sp, runes: runesSel, orb: orbSel };
+        }
+      }
+    }
+    const { lines: ln, specials: sp } = best!;
+    for (const rs of multisets(c.runes, c.nRunes)) {
+      if (rs.some((r) => r !== 'PoisonStackRune' && count(rs, r) > 2
+        && ITEMSTATS[ITEMS[r].AbleStat.Stat]?.Duplication === 'FALSE')) continue;
+      for (const ob of c.orbs.length ? c.orbs : [null]) {
+        const v = dps(unit, level, gearDict(ln, sp, rs, ob, rolls), target, ctx);
+        if (v > bestV) {
+          bestV = v;
+          best = { lines: ln, specials: sp, runes: rs, orb: ob };
+        }
+      }
+    }
+    runesSel = best!.runes;
+    orbSel = best!.orb;
+    if (same(best, prev)) break;
+  }
+  return { dps: bestV, sel: best! };
+}
