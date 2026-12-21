@@ -99,8 +99,11 @@
             app.s.settings.pwCooldown = Number.isFinite(v) ? Math.max(0, v) : null;
           }} />
         <label for="trio">Archer Trio from a teammate</label>
-        <input id="trio" type="number" min="0" step="0.1" value={s.teamArcherTrio}
-          onchange={(e) => (app.s.settings.teamArcherTrio = num(e, 0, 0))} />
+        <span class="unit">
+          <input id="trio" type="number" min="0" step="10" value={+(s.teamArcherTrio * 100).toFixed(2)}
+            onchange={(e) => (app.s.settings.teamArcherTrio = num(e, 0, 0) / 100)} />
+          <span class="muted">%</span>
+        </span>
       </div>
       <div class="checks col">
         <label><input type="checkbox" bind:checked={app.s.settings.sharedSand} /> Shared Sand</label>
@@ -143,6 +146,7 @@
   .reset { margin-left: auto; color: var(--muted); padding: 0.15rem 0.5rem; }
   .grid { display: grid; grid-template-columns: 1fr 7rem; gap: 0.4rem 0.8rem; align-items: center; }
   .grid input { width: 100%; }
+  .unit { display: flex; align-items: center; gap: 0.3rem; }
   .checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.7rem; }
   .checks.col { flex-direction: column; align-items: flex-start; }
   .checks label { display: flex; align-items: center; gap: 0.4rem; }
