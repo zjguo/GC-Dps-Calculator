@@ -12,6 +12,9 @@ export const runeName = (k: string) => pick('runes', k);
 export const orbName = (k: string) => pick('orbs', k);
 export const weaponName = (k: string) => pick('weapons', k);
 export const skillName = (k: string) => pick('skills', k);
+/** Names for the Results breakdown tooltips. */
+export const sourceName = (section: 'treasures' | 'skills' | 'stats' | 'passives', k: string) =>
+  section === 'stats' ? statName(k) : section === 'treasures' ? pick('weapons', k) : skillName(k);
 
 export interface UnitOption { key: string; name: string; kind: UnitKind; element: string | null }
 

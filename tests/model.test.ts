@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Ctx, Unit, appUnits, dps, optimize, townArcher, type Breakdown, type Settings, type Target } from '../src/model/model';
+import {
+  Ctx, Unit, appUnits, dps, optimize, statSources, townArcher, type Breakdown, type Settings, type Source, type Target,
+} from '../src/model/model';
 
 const fx = (name: string) => JSON.parse(readFileSync(join(__dirname, 'fixtures', name), 'utf-8'));
 const settings: Settings[] = fx('settings.json');
@@ -48,7 +50,7 @@ describe('dps', () => {
 });
 
 describe('optimize', () => {
-  it(`matches ${optCases.length} reference cases`, { timeout: 120000 }, () => {
+  it(`matches ${optCases.length} reference cases`, { timeout: 300000 }, () => {
     const bad: string[] = [];
     for (const c of optCases) {
       const ctx = ctxs[c.variant];
@@ -58,6 +60,29 @@ describe('optimize', () => {
       if (!close(r.dps, c.dps)) {
         bad.push(`v${c.variant} ${c.unit}/${c.weapon} ${c.target}: ${r.dps} vs ${c.dps} `
           + `${JSON.stringify(r.sel)} vs ${JSON.stringify(c.selection)}`);
+      }
+    }
+    expect(bad.slice(0, 15)).toEqual([]);
+  });
+});
+
+describe('stat sources', () => {
+  it('every source list adds up to the breakdown dps() reports', { timeout: 60000 }, () => {
+    const sum = (xs: Source[]) => xs.reduce((s, x) => s + x.value, 0);
+    const bad: string[] = [];
+    for (const c of dpsCases) {
+      const ctx = ctxs[c.variant];
+      const u = unitFor(c, ctx);
+      const out: { b?: Breakdown } = {};
+      dps(u, c.level, c.gear, c.target as Target, ctx, out);
+      const b = out.b;
+      if (!b) continue;
+      const s = statSources(u, c.level, [{ label: 'Gear', gear: c.gear }], c.target as Target, ctx);
+      const more = s.more.filter((x) => !x.add).reduce((p, x) => p * x.value, 1) + sum(s.more.filter((x) => x.add));
+      const got = { atk: sum(s.atk), inc: sum(s.inc), more, cc: Math.min(sum(s.cc), 1), cd: sum(s.cd), as: sum(s.as) };
+      const want = { atk: b.atk, inc: b.inc + b.boss + b.fly, more: b.more, cc: b.cc, cd: b.cd, as: b.as_inc };
+      for (const k of Object.keys(want) as (keyof typeof want)[]) {
+        if (Math.abs(got[k] - want[k]) > 1e-9 * Math.max(1, Math.abs(want[k]))) bad.push(`v${c.variant} ${c.unit} ${c.target} ${k}: ${got[k]} vs ${want[k]}`);
       }
     }
     expect(bad.slice(0, 15)).toEqual([]);

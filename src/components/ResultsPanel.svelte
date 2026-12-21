@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { Breakdown, Settings } from '../model/model';
+  import { gearDict, statSources, type Breakdown, type Settings, type Source, type StatSources } from '../model/model';
   import { app, OPTIMAL } from '../app/state.svelte';
   import { getCtx } from '../app/optimal';
   import { unitFor } from '../app/loadout';
-  import { skillName } from '../app/names';
+  import { orbName, skillName, sourceName } from '../app/names';
 
   let more = $state(false);
 
@@ -50,19 +50,40 @@
   const count = (x: number | null) => (x === null ? '—' : Number.isInteger(x) ? String(x) : x.toFixed(2));
   const activeSkill = $derived(unitFor(app.s.unit).active);
 
-  const ROWS: [string, (b: Breakdown) => string, boolean?][] = $derived([
+  // Every source of the Optimal column's stat rows, for their tooltips.
+  const optSources: StatSources | null = $derived.by(() => {
+    const r = app.optimal.result;
+    if (!r) return null;
+    const ctx = getCtx($state.snapshot(app.s.settings) as Settings);
+    ctx.weapon = app.isArcher ? r.weapon : 'FlameBow';
+    const rolls = app.rolls;
+    const parts = [
+      { label: 'Lines', gear: gearDict(r.sel.lines, [], [], null, rolls) },
+      { label: 'Red-line slots', gear: gearDict([], r.sel.specials, [], null, rolls) },
+      { label: 'Runes', gear: gearDict([], [], r.sel.runes, null, rolls) },
+      ...(r.sel.orb ? [{ label: orbName(r.sel.orb), gear: gearDict([], [], [], r.sel.orb, rolls) }] : []),
+    ];
+    return statSources(unitFor(app.s.unit, r), app.s.level, parts, app.target, ctx, sourceName);
+  });
+  const trim = (x: number, d = 1) => x.toFixed(d).replace(/\.0+$/, '');
+  const plusPct = (x: number) => `${x >= 0 ? '+' : '−'}${trim(Math.abs(x) * 100)}%`;
+  const srcValue = (key: keyof StatSources, s: Source) =>
+    key === 'atk' ? `+${fmt(s.value)}` : key === 'more' ? (s.add ? `+${s.value.toFixed(2)}` : `×${trim(s.value, 3)}`) : plusPct(s.value);
+
+  type Row = [string, (b: Breakdown) => string, boolean?, (keyof StatSources)?];
+  const ROWS: Row[] = $derived([
     ['Basic DPS', (b) => fmt(b.basic * app.squad)],
     ['Basic hits per attack', (b) => count(b.hits)],
     [activeSkill ? `Skill DPS (${skillName(activeSkill)})` : 'Skill DPS', (b) => fmt(b.active * app.squad)],
     ['Skill hits per attack', (b) => count(b.skillHits)],
     ['Skill cooldown', (b) => sec(b.cooldownRaw)],
     [hourglass ? `Avg. skill cooldown (PW=${hourglass.toFixed(2)}s)` : 'Avg. skill cooldown', (b) => sec(b.cooldown), true],
-    ['Attack', (b) => fmt(b.atk)],
-    ['Increased damage', (b) => signed(b.inc + b.boss + b.fly)],
-    ['More damage', (b) => `×${b.more.toFixed(2)}`],
-    ['Crit chance', (b) => pct(b.cc)],
-    ['Crit damage', (b) => signed(b.cd)],
-    ['Attack speed', (b) => signed(b.as_inc)],
+    ['Attack', (b) => fmt(b.atk), false, 'atk'],
+    ['Increased damage', (b) => signed(b.inc + b.boss + b.fly), false, 'inc'],
+    ['More damage', (b) => `×${b.more.toFixed(2)}`, false, 'more'],
+    ['Crit chance', (b) => pct(b.cc), false, 'cc'],
+    ['Crit damage', (b) => signed(b.cd), false, 'cd'],
+    ['Attack speed', (b) => signed(b.as_inc), false, 'as'],
   ]);
 </script>
 
@@ -100,7 +121,7 @@
           {/each}
         </tr>
         {#if more}
-          {#each ROWS as [label, f, tip]}
+          {#each ROWS as [label, f, tip, key]}
             <tr class="detail">
               <th scope="row">{label}{#if tip}<button type="button" class="tip ghost" aria-label="How the average skill cooldown is calculated">?
                 <span class="tiptext prose">
@@ -114,7 +135,24 @@
                   {/if}
                 </span></button>{/if}</th>
               {#each cols as c (c.id)}
-                <td class={["num", { best: c.id === best }]}>{c.stats ? f(c.stats) : '—'}</td>
+                <td class={["num", { best: c.id === best }]}>
+                  {#if c.optimal && key && c.stats && optSources}
+                    <button type="button" class="tip ghost srcbtn" aria-label={`${label}: every source`}>{f(c.stats)}
+                      <span class="tiptext up right">
+                        {#each optSources[key] as s}
+                          <span>{s.label}</span><span class="num">{srcValue(key, s)}</span>
+                          {#each s.sub ?? [] as x}<span class="subsrc">{x.label}</span><span class="num">{plusPct(x.value)}</span>{/each}
+                        {:else}
+                          <span class="muted">No sources</span><span></span>
+                        {/each}
+                        <span class="total">Total</span><span class="num total">{f(c.stats)}</span>
+                        {#if key === 'cc' && optSources.cc.reduce((t, x) => t + x.value, 0) > 1}
+                          <span class="muted note">Capped at 100%</span>
+                        {/if}
+                      </span>
+                    </button>
+                  {:else}{c.stats ? f(c.stats) : '—'}{/if}
+                </td>
               {/each}
             </tr>
           {/each}
@@ -139,5 +177,13 @@
   .link { background: none; border: none; padding: 0; font-weight: 600; color: var(--text); text-decoration: underline dotted var(--line); }
   .sub { display: block; font-weight: 400; font-size: 0.75rem; color: var(--muted); }
   @media (max-width: 600px) { th, td { padding: 0.45rem 0.5rem; } tr.main td { font-size: 1rem; } }
+  .srcbtn { color: var(--text); font: inherit; padding: 0; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+  .tiptext.up { top: auto; bottom: 1.6rem; }
+  .tiptext.right { left: auto; right: 0; white-space: normal; width: max-content; max-width: min(26rem, calc(100vw - 2.5rem)); }
+  .tiptext.right .num { white-space: nowrap; }
+  .subsrc { padding-left: 1rem; color: var(--muted); }
+  .subsrc + .num { color: var(--muted); }
+  .total { border-top: 1px solid var(--line); padding-top: 0.25rem; font-weight: 600; }
+  .note { grid-column: 1 / -1; }
   .more { width: 100%; border: none; border-radius: 0; background: var(--panel-head); color: var(--muted); padding: 0.45rem; }
 </style>

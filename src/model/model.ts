@@ -347,12 +347,15 @@ export class Ctx {
   guildCooldown: number;
   guildLeaderDamage: number;
   guildTowerDamage: number;
+  guildCritChance: number;
+  guildCritDamage: number;
   colony: Record<string, number>;
   costume: number;
   teamTrio: number;
   archerBonus: number;
   archerPbCc: number;
   archerPbCd: number;
+  heroDarkSkeletonCc: number;
   weapon: string | null = null;
   pwCooldown: number;
   private tcache = new Map<string, number>();
@@ -384,6 +387,8 @@ export class Ctx {
     this.guildCooldown = PSKILLS.GuildCooldown.LevelPerValue * s.guildLevel;
     this.guildLeaderDamage = PSKILLS.GuildLeaderDamage.LevelPerValue * s.guildLevel;
     this.guildTowerDamage = PSKILLS.GuildTowerDamage.LevelPerValue * s.guildLevel;
+    this.guildCritChance = PSKILLS.GuildCritChance.LevelPerValue * s.guildLevel;
+    this.guildCritDamage = PSKILLS.GuildCritDamage.LevelPerValue * s.guildLevel;
     const col: Record<string, number> = {};
     if (s.coloniesComplete) {
       for (const v of Object.values(COLONIES)) col[v.Type] = (col[v.Type] ?? 0) + v.ExtraValue;
@@ -395,6 +400,8 @@ export class Ctx {
     // Dark Skeleton III's Pointed Bone on the town archers comes with the same teammate
     this.archerPbCc = s.darkSkeleton ? 0.2 : 0.0;
     this.archerPbCd = s.darkSkeleton ? 1.0 : 0.0;
+    // and +5% crit chance for heroes
+    this.heroDarkSkeletonCc = s.darkSkeleton ? 0.05 : 0.0;
     this.pwCooldown = 0;
     this.pwCooldown = s.pwCooldown ?? this.cooldown(new Unit('PureWizard'), {}, false);
   }
@@ -421,6 +428,22 @@ export class Ctx {
       this.tcache.set(key, v);
     }
     return v;
+  }
+
+  /** Each treasure's share of `stat` (treasure() is their sum). */
+  treasureParts(stat: string): [string, number][] {
+    const out: [string, number][] = [];
+    const names = Object.keys(this.treasureLevels).concat(this.weapon ? [this.weapon] : []);
+    for (const n of names) {
+      const t = TREASURES[n];
+      const lvl = this.treasureLevels[n] ?? (t.MaxLevel ?? 1);
+      let v = 0;
+      for (const [k, st] of Object.entries(t)) {
+        if (k.startsWith('Stat') && (st as any).Name === stat) v += ((st as any).Value ?? 0) + ((st as any).LevelPerValue ?? 0) * (lvl - 1);
+      }
+      if (v) out.push([n, v]);
+    }
+    return out;
   }
 
   telem(element: string | null, stat: string): number {
@@ -628,6 +651,8 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     + ctx.telem(el, 'CritChance') + ctx.tclass(unit, 'CritChance')
     + (archer ? ctx.treasure('ArcherCritChance') + ctx.treasure('CritChance') : ctx.treasure('HeroCritChance'));
   if (archer) cc += ctx.archerPbCc;
+  if (unit.kind === 'Hero') cc += ctx.heroDarkSkeletonCc;
+  cc += ctx.guildCritChance;
   cc = Math.min(cc, 1.0);
   let selfCd = 0;
   for (const p of unit.passives) {
@@ -641,6 +666,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
       ? applyMod(skillMax('HeadShot'), unit.passiveMods.HeadShot.Value) + tskill('HeadShot', 2) : 0);
   if (unit.tower && !archer) cd += ctx.colony.TowerCritDamage ?? 0;
   if (archer) cd += ctx.colony.ArcherCritDamage ?? 0;
+  cd += ctx.guildCritDamage;
   const crit = 1 + cc * cd;
 
   let resist = isEl ? ctx.s.resist : 0.0;
@@ -798,6 +824,164 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   return basic + act;
 }
 
+// ---------------------------------------------------------------- stat sources
+/** One contribution to a stat. For more damage, value is a factor (1.25 = ×1.25), except `add` entries. */
+export interface Source { label: string; value: number; add?: boolean; sub?: Source[] }
+export interface StatSources { atk: Source[]; inc: Source[]; more: Source[]; cc: Source[]; cd: Source[]; as: Source[] }
+export type SourceNamer = (section: 'treasures' | 'skills' | 'stats' | 'passives', key: string) => string;
+export interface GearPart { label: string; gear: Gear }
+
+const plainName: SourceNamer = (_s, k) => k.replace(/([a-z])([A-Z])/g, '$1 $2');
+
+/**
+ * Where each of the Results table's stat rows comes from: the same terms as dps(), listed one by one.
+ * tests/app.test.ts checks that every list adds up to dps()'s own value.
+ */
+export function statSources(unit: Unit, level: number, parts: GearPart[], target: Target, ctx: Ctx,
+  name: SourceNamer = plainName): StatSources {
+  const el = unit.element;
+  const archer = unit.archer;
+  const src: StatSources = { atk: [], inc: [], more: [], cc: [], cd: [], as: [] };
+  const push = (list: Source[], label: string, value: number) => { if (value) list.push({ label, value }); };
+  const gear = (list: Source[], stat: string) => {
+    for (const p of parts) push(list, `${p.label}: ${name('stats', stat.replace(/^orb:/, ''))}`, p.gear[stat] ?? 0);
+  };
+  const treasures = (list: Source[], stat: string) => {
+    for (const [n, v] of ctx.treasureParts(stat)) {
+      const weapon = TA_WEAPONS.includes(n) ? (archer ? ', equipped' : ', on the town archers') : '';
+      push(list, `${name('treasures', n)} (treasure${weapon})`, v);
+    }
+  };
+  const pskill = (list: Source[], k: string) => push(list, `${name('skills', k)} (player skill)`, ctx.pskill[k] ?? 0);
+  const factor = (label: string, sub: Source[]) => {
+    const v = sub.reduce((s, x) => s + x.value, 0);
+    if (v) src.more.push({ label, value: 1 + v, sub: sub.length > 1 ? sub : undefined });
+  };
+
+  // attack
+  if (archer) push(src.atk, `Base (level ${level})`, 3 + ARCHER_ATK_PER_LEVEL * level);
+  else push(src.atk, `Base (level ${level})`, unit.damage * (1 + HERO_DAMAGE_PER_LEVEL * (level - 1)));
+  gear(src.atk, 'DamageFlat');
+  push(src.atk, 'EXP damage', archer ? ctx.exp.ExpArcherDamage : ctx.exp[unit.tower ? 'ExpTowerDamage' : 'ExpHeroDamage']);
+
+  // increased damage (the row shows it together with boss and air damage)
+  const masteryKey: Record<string, string> = {
+    Fire: 'FireMastery', Ice: 'IceMastery', Lightning: 'LightningMastery', Poison: 'PoisonMastery', Physical: 'PhysicalMastery',
+  };
+  if (masteryKey[el ?? '']) pskill(src.inc, masteryKey[el!]);
+  pskill(src.inc, 'Damage');
+  gear(src.inc, 'DamagePercent');
+  if (ELEM_DMG_STAT[el ?? '']) gear(src.inc, ELEM_DMG_STAT[el!]);
+  if (unit.commander) push(src.inc, 'Guild: leader damage', ctx.guildLeaderDamage);
+  if (!archer) {
+    pskill(src.inc, 'HeroDamage');
+    if (unit.cls === 'AttackMage' && unit.passives.includes('ElementalFusion') && ctx.t('ElementalFusion') > 0) {
+      push(src.inc, `${name('passives', 'ElementalFusion')} (passive)`,
+        applyMod(skillMax('ElementalFusion', 'BaseValue'), unit.passiveMods.ElementalFusion.Value));
+    }
+    if (unit.weaponType) push(src.inc, `Passive tree: ${unit.weaponType} damage`, ctx.t(unit.weaponType + 'Damage'));
+  } else {
+    push(src.inc, `Costume (level ${ctx.s.costumeLevel})`, ctx.costume);
+  }
+  if (BOSS_TARGETS.includes(target)) {
+    gear(src.inc, 'BossDamage');
+    if (unit.passives.includes('BossHunter')) push(src.inc, `${name('passives', 'BossHunter')} (passive)`, skillMax('BossHunter'));
+  }
+  if (FLY_TARGETS.includes(target)) {
+    gear(src.inc, 'AirDamage');
+    if (unit.passives.includes('WingCutter')) push(src.inc, `${name('passives', 'WingCutter')} (passive)`, skillMax('WingCutter'));
+    if (el === 'Lightning') push(src.inc, 'Lightning element vs flying', 2.0);
+  }
+
+  // more damage: factors multiplied together
+  const one = (label: string, v: number) => factor(label, v ? [{ label, value: v }] : []);
+  const tr = (...stats: string[]) => {
+    const sub: Source[] = [];
+    for (const st of stats) treasures(sub, st);
+    return sub;
+  };
+  if (archer) {
+    one('Passive tree: element damage', ctx.telem(el, 'Damage'));
+    factor('Treasures', tr('MoreDamage', 'ArcherMoreDamage'));
+    one('Passive tree: all unit damage', ctx.t('AllUnitDamage'));
+    for (const p of parts) one(`${p.label}: ${name('stats', 'DamagePercent')}`, p.gear['orb:DamagePercent'] ?? 0);
+    one('Uni Guild: Archer Training', ctx.archerTraining);
+    one('Hell colonies: archer damage', ctx.colony.ArcherDamage ?? 0);
+    if (ctx.archerBonus) src.more.push({ label: 'Dark Skeleton III in team (added after the product)', value: ctx.archerBonus, add: true });
+  } else {
+    const elem: Source[] = [];
+    push(elem, 'Passive tree: element damage', ctx.telem(el, 'Damage'));
+    push(elem, 'Passive tree: damage per MP cost', ctx.telem(el, 'DamagePerMPCost') * Math.max(0.0, -ctx.telem(el, 'MPCost')));
+    factor('Passive tree: element damage', elem);
+    factor('Treasures', tr('MoreDamage'));
+    for (const p of parts) one(`${p.label}: ${name('stats', 'DamagePercent')}`, p.gear['orb:DamagePercent'] ?? 0);
+    one('Passive tree: all unit damage', ctx.t('AllUnitDamage'));
+    one(`Passive tree: ${unit.weaponSlot ?? ''} damage per item level`, ctx.t((unit.weaponSlot ?? '') + 'DamagePerLevel') * (ITEM_LEVEL - 1));
+    one('Passive tree: class damage', ctx.tclass(unit, 'Damage'));
+    if (unit.commander) one('Passive tree: leader damage', ctx.t('CommanderAtk'));
+    if (unit.tower) one('Guild: tower damage', ctx.guildTowerDamage);
+    else one('Uni Guild: Hero Training', ctx.heroTraining);
+    if (unit.tower) one('Elf colonies: tower damage', ctx.colony.TowerDamage ?? 0);
+  }
+
+  // crit chance
+  pskill(src.cc, 'CritChance');
+  gear(src.cc, 'CritChance');
+  gear(src.cc, 'orb:CritChance');
+  push(src.cc, 'Passive tree: element crit chance', ctx.telem(el, 'CritChance'));
+  push(src.cc, 'Passive tree: class crit chance', ctx.tclass(unit, 'CritChance'));
+  if (archer) {
+    treasures(src.cc, 'ArcherCritChance');
+    treasures(src.cc, 'CritChance');
+    push(src.cc, 'Pointed Bone (Dark Skeleton III in team)', ctx.archerPbCc);
+  } else {
+    treasures(src.cc, 'HeroCritChance');
+  }
+  if (unit.kind === 'Hero') push(src.cc, 'Dark Skeleton III in team', ctx.heroDarkSkeletonCc);
+  push(src.cc, 'Guild: crit chance', ctx.guildCritChance);
+
+  // crit damage
+  pskill(src.cd, 'CritDamage');
+  gear(src.cd, 'CritDamage');
+  gear(src.cd, 'orb:CritDamage');
+  push(src.cd, 'Passive tree: element crit damage', ctx.telem(el, 'CritDamage'));
+  push(src.cd, 'Passive tree: class crit damage', ctx.tclass(unit, 'CritDamage'));
+  if (archer) {
+    push(src.cd, `Costume (level ${ctx.s.costumeLevel})`, ctx.costume);
+    push(src.cd, 'Pointed Bone (Dark Skeleton III in team)', ctx.archerPbCd);
+  }
+  for (const p of unit.passives) {
+    if (SKILLS[p]?.Buff === 'CritDamage') push(src.cd, `${name('passives', p)} (passive)`, applyMod(skillMax(p), unit.passiveMods[p].Value));
+  }
+  if (unit.passives.includes('HeadShot')) {
+    push(src.cd, `${name('passives', 'HeadShot')} (passive)`, applyMod(skillMax('HeadShot'), unit.passiveMods.HeadShot.Value));
+    push(src.cd, `Passive tree: ${name('passives', 'HeadShot')}`, tskill('HeadShot', 2));
+  }
+  if (unit.tower && !archer) push(src.cd, 'Elf colonies: tower crit damage', ctx.colony.TowerCritDamage ?? 0);
+  if (archer) push(src.cd, 'Hell colonies: archer crit damage', ctx.colony.ArcherCritDamage ?? 0);
+  push(src.cd, 'Guild: crit damage', ctx.guildCritDamage);
+
+  // attack speed
+  gear(src.as, 'AttackSpeed');
+  gear(src.as, 'orb:AttackSpeed');
+  push(src.as, 'Passive tree: element attack speed', ctx.telem(el, 'AttackSpeed'));
+  if (archer) {
+    treasures(src.as, 'ArcherAttackSpeed');
+    pskill(src.as, 'WindArrow');
+  }
+  if (unit.passives.includes('DualPistols')) push(src.as, `${name('passives', 'DualPistols')} (passive)`, skillMax('DualPistols'));
+  if (!archer && originCode(unit.d.Name) === 87) push(src.as, 'Passive tree: elf attack speed', ctx.t('ElfAttackSpeed'));
+  if (unit.tower && !archer) push(src.as, 'Elf colonies: tower attack speed', ctx.colony.TowerSpeed ?? 0);
+  if (archer) push(src.as, 'Hell colonies: archer attack speed', ctx.colony.ArcherSpeed ?? 0);
+  if (!archer && unit.cls === 'Archer') {
+    const own = unit.passives.includes('ArcherTrio') && ctx.t('ArcherTrio') > 0
+      ? applyMod(skillMax('ArcherTrio'), unit.passiveMods.ArcherTrio.Value) : 0;
+    if (own > ctx.teamTrio) push(src.as, `${name('passives', 'ArcherTrio')} (own passive)`, own);
+    else push(src.as, `${name('passives', 'ArcherTrio')} (teammate)`, ctx.teamTrio);
+  }
+  return src;
+}
+
 // ---------------------------------------------------------------- optimizer
 export function* multisets<T>(items: readonly T[], k: number): Generator<T[]> {
   if (!items.length || !k) {
@@ -824,9 +1008,8 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
   let bestV = -1;
   let best: Selection | null = null;
   let runesSel: string[] = c.nRunes ? new Array(c.nRunes).fill('DamageRune') : [];
-  let orbSel: string | null = c.orbs.length ? c.orbs[0] : null;
   const same = (a: Selection | null, b: Selection | null) => JSON.stringify(a) === JSON.stringify(b);
-  for (let iter = 0; iter < 3; iter++) {
+  for (let iter = 0; iter < 5; iter++) {
     const prev = best;
     for (const ln of multisets(c.normal, c.nLines)) {
       for (const sp of multisets(c.third, c.nSpecial)) {
@@ -834,10 +1017,16 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
         if (count(ln, 'Cooldown') + count(sp, 'Cooldown') + count(sp, 'CooldownInt') > 2 * c.nSpecial) continue;
         const both = [...ln, ...sp];
         if (both.some((x) => count(both, x) > 2 * N_ITEMS)) continue;
-        const v = dps(unit, level, gearDict(ln, sp, runesSel, orbSel, rolls), target, ctx);
-        if (v > bestV) {
-          bestV = v;
-          best = { lines: ln, specials: sp, runes: runesSel, orb: orbSel };
+        // lines and orb together: the orb changes which lines are best (crit chance cap, for one)
+        const g = gearDict(ln, sp, runesSel, null, rolls);
+        for (const ob of c.orbs.length ? c.orbs : [null]) {
+          const go = ob ? { ...g } : g;
+          if (ob) addOrb(go, ob, orbVal(ob, rolls.orb));
+          const v = dps(unit, level, go, target, ctx);
+          if (v > bestV) {
+            bestV = v;
+            best = { lines: ln, specials: sp, runes: runesSel, orb: ob };
+          }
         }
       }
     }
@@ -854,8 +1043,58 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
       }
     }
     runesSel = best!.runes;
-    orbSel = best!.orb;
     if (same(best, prev)) break;
+  }
+
+  // The steps above can stop where only a joint change helps (say one line and one rune swapped together).
+  // Try every change of one slot, or of one slot in each of two groups, with every orb; repeat while it helps.
+  type Group = 'lines' | 'specials' | 'runes';
+  const options: Record<Group, readonly string[]> = { lines: c.normal, specials: c.third, runes: c.runes };
+  const ordered = (xs: string[], order: readonly string[]) => [...xs].sort((x, y) => order.indexOf(x) - order.indexOf(y));
+  const swaps = (sel: Selection, grp: Group): Selection[] => {
+    const out: Selection[] = [];
+    const cur = sel[grp];
+    for (const from of new Set(cur)) {
+      for (const to of options[grp]) {
+        if (to === from) continue;
+        const next = [...cur];
+        next[next.indexOf(from)] = to;
+        out.push({ ...sel, [grp]: ordered(next, options[grp]) });
+      }
+    }
+    return out;
+  };
+  const linesOk = (ln: string[], sp: string[]) => {
+    if (count(sp, 'MultipleShot') > (unit.weaponSlot === 'Bow' ? 2 : 1)) return false;
+    if (count(ln, 'Cooldown') + count(sp, 'Cooldown') + count(sp, 'CooldownInt') > 2 * c.nSpecial) return false;
+    const both = [...ln, ...sp];
+    return !both.some((x) => count(both, x) > 2 * N_ITEMS);
+  };
+  const runesOk = (rs: string[]) => !rs.some((r) => r !== 'PoisonStackRune' && count(rs, r) > 2
+    && ITEMSTATS[ITEMS[r].AbleStat.Stat]?.Duplication === 'FALSE');
+  const groups = (['lines', 'specials', 'runes'] as Group[]).filter((grp) => best![grp].length);
+  for (let pass = 0; pass < 20; pass++) {
+    const from = best!;
+    const near: Selection[] = [];
+    for (let i = 0; i < groups.length; i++) {
+      const one = swaps(from, groups[i]);
+      near.push(...one);
+      for (let j = i + 1; j < groups.length; j++) for (const s1 of one) near.push(...swaps(s1, groups[j]));
+    }
+    for (const s1 of near) {
+      if (!linesOk(s1.lines, s1.specials) || !runesOk(s1.runes)) continue;
+      const g = gearDict(s1.lines, s1.specials, s1.runes, null, rolls);
+      for (const ob of c.orbs.length ? c.orbs : [null]) {
+        const go = ob ? { ...g } : g;
+        if (ob) addOrb(go, ob, orbVal(ob, rolls.orb));
+        const v = dps(unit, level, go, target, ctx);
+        if (v > bestV * (1 + 1e-12)) {
+          bestV = v;
+          best = { ...s1, orb: ob };
+        }
+      }
+    }
+    if (best === from) break;
   }
   return { dps: bestV, sel: best! };
 }

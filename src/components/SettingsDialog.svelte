@@ -78,7 +78,7 @@
       </div>
       <h3>Guild, town and tree</h3>
       <div class="grid">
-        <label for="gl">Guild skill level</label>
+        <label for="gl">Guild skill level <span class="muted small">cooldown, crit chance, crit damage, leader and tower damage</span></label>
         <input id="gl" type="number" min="0" max="20" value={s.guildLevel} onchange={(e) => (app.s.settings.guildLevel = num(e, 20, 0, 20))} />
       </div>
       <div class="checks col">
@@ -105,7 +105,7 @@
       <div class="checks col">
         <label><input type="checkbox" bind:checked={app.s.settings.sharedSand} /> Shared Sand</label>
         <label><input type="checkbox" bind:checked={app.s.settings.saraQuickPoison} /> Sara equipped as leader (Quick Poison)</label>
-        <label><input type="checkbox" bind:checked={app.s.settings.darkSkeleton} /> Dark Skeleton III in team (archer bonus and Pointed Bone)</label>
+        <label><input type="checkbox" bind:checked={app.s.settings.darkSkeleton} /> Dark Skeleton III in team (archer bonus, Pointed Bone, +5% hero crit chance)</label>
       </div>
     </details>
 
