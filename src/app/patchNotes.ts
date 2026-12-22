@@ -3,6 +3,12 @@ export interface Release { version: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.3.1',
+    notes: [
+      'Simplified the Single Target DPS and Multi-Target DPS tooltips.',
+    ],
+  },
+  {
     version: '1.3.0',
     notes: [
       'Added multi-target dps row to results for relevant units',

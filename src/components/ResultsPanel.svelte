@@ -123,9 +123,7 @@
         <tr class="main">
           <th scope="row">Single Target DPS<button type="button" class="tip ghost" aria-label="What Single Target DPS counts">?
             <span class="tiptext prose">
-              Damage per second to the one enemy being attacked. Damage that only lands on other enemies, like
-              Lightning Arrow's chains, chain lightning jumps and Auto Thunder Bolts, isn't counted here.
-              Against a boss, which is fought alone, only this counts, and the Optimal search uses it.
+              DPS to one and the same enemy.
             </span></button></th>
           {#each cols as c (c.id)}
             <td class={["num", { best: c.id === best }]} title={c.dps !== null ? Math.round(single(c)).toLocaleString() : ''}>
@@ -137,9 +135,7 @@
         <tr class="main">
           <th scope="row">Multi-Target DPS<button type="button" class="tip ghost" aria-label="What Multi-Target DPS counts">?
             <span class="tiptext prose">
-              Single Target DPS plus the damage that lands on other enemies, like Lightning Arrow's chains, chain
-              lightning jumps and Auto Thunder Bolts. On ground and flying
-              waves, % of Optimal and the Optimal search use this value.
+              Total DPS.
             </span></button></th>
           {#each cols as c (c.id)}
             <td class={["num", { best: c.id === best }]} title={c.dps !== null ? Math.round(c.dps).toLocaleString() : ''}>
