@@ -4,6 +4,7 @@
   import { DEFAULTS } from '../app/defaults';
   import { skillName, treasureName } from '../app/names';
   import { app } from '../app/state.svelte';
+  import { getCtx } from '../app/optimal';
 
   let dialog: HTMLDialogElement | undefined = $state();
   export function open() {
@@ -14,13 +15,16 @@
   const SKILLS = ['Damage', 'HeroDamage', 'CritChance', 'CritDamage', 'WindArrow',
     'FireMastery', 'IceMastery', 'LightningMastery', 'PoisonMastery', 'PhysicalMastery'];
   const defCtx = new Ctx(DEFAULTS);
+  // current settings' buff uptimes, for the Team section
+  const ctx = $derived(getCtx($state.snapshot(app.s.settings) as Settings));
+  const buffNote = (up: number, cd: number) => (cd > 0 ? `${(up * 100).toFixed(0)}% up-time` : 'off');
   const defCtxBase = (k: string) => new Ctx({ ...DEFAULTS, castleBase: k }).baseDamage;
   const defaultSkill = (k: string) => Math.round((defCtx.pskill[k] ?? 0) / PSKILLS[k].LevelPerValue);
 
   const GROUPS: Record<string, (keyof Settings)[]> = {
     account: ['expHero', 'expTower', 'expArcher', 'treasuresOn', 'playerSkillLevels', 'cde', 'guildLevel',
       'uniGuild', 'coloniesComplete', 'springWater', 'treeBridges'],
-    team: ['pwCooldown', 'sharedSand', 'saraQuickPoison', 'darkSkeleton', 'edwardFieldMastery', 'teamArcherTrio'],
+    team: ['pwCooldown', 'sharedSand', 'saraQuickPoison', 'darkSkeletonCooldown', 'stoneCooldown', 'edwardFieldMastery', 'teamArcherTrio'],
     archer: ['archerCount', 'costumeLevel'],
     castle: ['castleBase'],
   };
@@ -100,6 +104,14 @@
             const v = (e.currentTarget as HTMLInputElement).valueAsNumber;
             app.s.settings.pwCooldown = Number.isFinite(v) ? Math.max(0, v) : null;
           }} />
+        <label for="ds">Dark Skeleton buff <span class="muted small">({buffNote(ctx.pbUp, s.darkSkeletonCooldown)})</span>
+          <span class="muted small hint">Pointed Bone cooldown (s) on the town archers; 0 = not in team</span></label>
+        <input id="ds" type="number" min="0" step="0.01" value={s.darkSkeletonCooldown}
+          onchange={(e) => (app.s.settings.darkSkeletonCooldown = num(e, 0, 0))} />
+        <label for="st">Stone buff <span class="muted small">({buffNote(ctx.stoneUp, s.stoneCooldown)})</span>
+          <span class="muted small hint">Strange Stone cooldown (s) on towers; 0 = not in team</span></label>
+        <input id="st" type="number" min="0" step="0.01" value={s.stoneCooldown}
+          onchange={(e) => (app.s.settings.stoneCooldown = num(e, 0, 0))} />
         <label for="trio">Archer Trio from a teammate</label>
         <span class="unit">
           <input id="trio" type="number" min="0" step="10" value={+(s.teamArcherTrio * 100).toFixed(2)}
@@ -110,7 +122,6 @@
       <div class="checks col">
         <label><input type="checkbox" bind:checked={app.s.settings.sharedSand} /> Shared Sand</label>
         <label><input type="checkbox" bind:checked={app.s.settings.saraQuickPoison} /> Sara equipped as leader (Quick Poison)</label>
-        <label><input type="checkbox" bind:checked={app.s.settings.darkSkeleton} /> Dark Skeleton III in team (archer bonus, Pointed Bone, +5% hero crit chance)</label>
         <label><input type="checkbox" bind:checked={app.s.settings.edwardFieldMastery} /> Edward in team (Field Mastery, +10% damage for leaders)</label>
       </div>
     </details>
@@ -163,6 +174,7 @@
   .reset { margin-left: auto; color: var(--muted); padding: 0.15rem 0.5rem; }
   .grid { display: grid; grid-template-columns: 1fr 7rem; gap: 0.4rem 0.8rem; align-items: center; }
   .grid input { width: 100%; }
+  .hint { display: block; }
   .unit { display: flex; align-items: center; gap: 0.3rem; }
   .checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.7rem; }
   .checks.col { flex-direction: column; align-items: flex-start; }

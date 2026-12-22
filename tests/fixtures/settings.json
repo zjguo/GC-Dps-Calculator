@@ -18,13 +18,14 @@
   "pwCooldown": null,
   "sharedSand": true,
   "saraQuickPoison": true,
-  "darkSkeleton": true,
   "teamArcherTrio": 0.0,
   "archerCount": 1,
   "costumeLevel": 6,
   "treasuresOn": {},
   "edwardFieldMastery": false,
-  "castleBase": null
+  "castleBase": null,
+  "darkSkeletonCooldown": 5,
+  "stoneCooldown": 0
  },
  {
   "resist": 0.5,
@@ -48,13 +49,14 @@
   "pwCooldown": 6.68,
   "sharedSand": false,
   "saraQuickPoison": false,
-  "darkSkeleton": false,
   "teamArcherTrio": 2.0,
   "archerCount": 1,
   "costumeLevel": 3,
   "treasuresOn": {},
   "edwardFieldMastery": false,
-  "castleBase": "BasePoisonCastle"
+  "castleBase": "BasePoisonCastle",
+  "darkSkeletonCooldown": 0,
+  "stoneCooldown": 20
  },
  {
   "resist": 0.0,
@@ -75,7 +77,6 @@
   "pwCooldown": 0,
   "sharedSand": true,
   "saraQuickPoison": true,
-  "darkSkeleton": true,
   "teamArcherTrio": 0.0,
   "archerCount": 1,
   "costumeLevel": 6,
@@ -83,6 +84,8 @@
    "MechanicQuiver": false
   },
   "edwardFieldMastery": true,
-  "castleBase": "BaseFireCastle"
+  "castleBase": "BaseFireCastle",
+  "darkSkeletonCooldown": 5,
+  "stoneCooldown": 0
  }
 ]

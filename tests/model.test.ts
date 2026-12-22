@@ -118,3 +118,26 @@ describe('skill DPS parts', () => {
     expect(run(other, { AreaSkillDamage: 1 })).toBeCloseTo(run(other, {}), 6);
   });
 });
+
+describe('timed team buffs', () => {
+  it('average DPS over the buff up-time', () => {
+    const base = { ...settings[0], pwCooldown: 0 };
+    const at = (st: Partial<Settings>, u: () => Unit) => { const c = new Ctx({ ...base, ...st }); c.weapon = 'FlameBow'; return [c, u()] as const; };
+    // Stone at a 10 s cooldown, 5 s duration, no Hourglass: up half the time
+    const [c10, cannon] = at({ stoneCooldown: 10 }, () => new Unit('Cannon'));
+    const [cOn] = at({ stoneCooldown: 5 }, () => new Unit('Cannon'));
+    const [cOff] = at({ stoneCooldown: 0 }, () => new Unit('Cannon'));
+    expect(c10.stoneUp).toBeCloseTo(0.5, 9);
+    const v = (c: Ctx) => dps(cannon, 10000, {}, 'ground', c);
+    expect(v(c10)).toBeCloseTo((v(cOn) + v(cOff)) / 2, 3);
+    expect(v(cOn)).toBeGreaterThan(v(cOff));
+    // Pointed Bone at 10 s on the town archer: same rule
+    const ta = () => townArcher('FlameBow', null);
+    const [p10] = at({ darkSkeletonCooldown: 10 }, ta);
+    const [p5] = at({ darkSkeletonCooldown: 5 }, ta);
+    const [pOff] = at({ darkSkeletonCooldown: 1e9 }, ta);
+    const u = ta();
+    const w = (c: Ctx) => dps(u, 10000, {}, 'ground', c);
+    expect(w(p10)).toBeCloseTo((w(p5) + w(pOff)) / 2, 0);
+  });
+});

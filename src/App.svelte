@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { installFloatTips } from './app/floatTip';
   import { DATA_VERSION } from './model/data';
   import { app } from './app/state.svelte';
   import { DEFAULTS, RESIST_HINTS } from './app/defaults';
@@ -12,7 +13,10 @@
 
   let settings: SettingsDialog | undefined = $state();
   let notes: PatchNotesDialog | undefined = $state();
-  onMount(() => app.start());
+  onMount(() => {
+    app.start();
+    return installFloatTips();
+  });
 
   const targetLabel = $derived(
     app.s.flying && app.s.boss ? 'Flying boss' : app.s.flying ? 'Flying' : app.s.boss ? 'Boss' : 'Ground',

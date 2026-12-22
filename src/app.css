@@ -74,7 +74,7 @@ input:disabled, select:disabled { opacity: 1; color: var(--text); background: tr
 .num { font-variant-numeric: tabular-nums; }
 .tip { position: relative; color: var(--accent-2); cursor: help; padding: 0 0.25rem; font-weight: 400; }
 .tiptext {
-  display: none; position: absolute; left: 0; top: 1.5rem; z-index: 5; white-space: nowrap; text-align: left;
+  display: none; position: absolute; left: 0; top: 1.5rem; z-index: 1000; white-space: nowrap; text-align: left;
   background: var(--panel-head); border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.7rem;
   color: var(--text); font-size: 0.85rem; grid-template-columns: auto auto; gap: 0.2rem 1rem;
 }

@@ -3,6 +3,13 @@ export interface Release { version: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.1.2',
+    notes: [
+      "New team option: Stone buff. Enter Stone's Strange Stone cooldown in seconds (0 = Stone not in team, the default). While it's up, towers get +100% attack speed and +100% damage (Heavy Stone).",
+      "Dark Skeleton buff is now a cooldown: enter Pointed Bone's cooldown in seconds (0 = Dark Skeleton III not in team). The default is 5 s, for 100% up-time. Your saved setting carries over.",
+    ],
+  },
+  {
     version: '1.1.1',
     notes: [
       'Results: poison units get two green rows, Instant poison share and Poison DoT damage increase.',

@@ -56,7 +56,8 @@ export interface Settings {
   pwCooldown: number | null; // null = computed from the account; 0 = no Pure Wizard
   sharedSand: boolean;
   saraQuickPoison: boolean;
-  darkSkeleton: boolean;
+  darkSkeletonCooldown: number; // Dark Skeleton III's Pointed Bone cooldown (s); 0 = not in team
+  stoneCooldown: number; // Stone III's Strange Stone cooldown (s); 0 = not in team
   castleBase: string | null; // a castle base unit key, e.g. BasePoisonCastle; null = none
   edwardFieldMastery: boolean; // Edward in team: Field Mastery, +10% damage for leaders (field units)
   teamArcherTrio: number;
@@ -83,7 +84,7 @@ export const DEFAULT_SETTINGS: Settings = {
   treasuresOn: {},
   playerSkillLevels: {}, cde: 26, guildLevel: 20, uniGuild: true, coloniesComplete: true,
   springWater: true, treeBridges: false, pwCooldown: null, sharedSand: true,
-  saraQuickPoison: true, darkSkeleton: true, edwardFieldMastery: false, castleBase: null, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
+  saraQuickPoison: true, darkSkeletonCooldown: 5, stoneCooldown: 0, edwardFieldMastery: false, castleBase: null, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -375,6 +376,11 @@ export class Ctx {
   archerPbCc: number;
   archerPbCd: number;
   heroDarkSkeletonCc: number;
+  /** Average share of the time Pointed Bone (town archers) and Stone's buff (towers) are up, from their cooldowns and the Hourglass. */
+  pbUp = 0;
+  stoneUp = 0;
+  stoneHaste = 0;
+  heavyStone = 0;
   fieldMastery: number;
   baseElement: string | null = null;
   baseKey: string | null = null;
@@ -422,12 +428,15 @@ export class Ctx {
     this.colony = col;
     this.costume = 0.01 * (s.costumeLevel - 1);
     this.teamTrio = s.teamArcherTrio;
-    this.archerBonus = s.darkSkeleton ? 0.1 : 0.0;
-    // Dark Skeleton III's Pointed Bone on the town archers comes with the same teammate
-    this.archerPbCc = s.darkSkeleton ? 0.2 : 0.0;
-    this.archerPbCd = s.darkSkeleton ? 1.0 : 0.0;
+    // Dark Skeleton III in team: a cooldown above 0 (older saved settings had an on/off switch)
+    const dsCd = s.darkSkeletonCooldown ?? ((s as { darkSkeleton?: boolean }).darkSkeleton === false ? 0 : 5);
+    const ds = dsCd > 0;
+    this.archerBonus = ds ? 0.1 : 0.0;
+    // Pointed Bone on the town archers, while it is up (see pbUp)
+    this.archerPbCc = ds ? 0.2 : 0.0;
+    this.archerPbCd = ds ? skillMax('PointedBone2') : 0.0;
     // and +5% crit chance for heroes
-    this.heroDarkSkeletonCc = s.darkSkeleton ? 0.05 : 0.0;
+    this.heroDarkSkeletonCc = ds ? 0.05 : 0.0;
     // Edward's Field Mastery: an aura on leaders with Buff 'Damage', so it adds to increased damage like the Damage player skill
     this.fieldMastery = s.edwardFieldMastery ? skillMax('FieldMastery') : 0.0;
     const base = s.castleBase && CASTLE_BASES.includes(s.castleBase) ? UNITS[s.castleBase] : null;
@@ -439,6 +448,13 @@ export class Ctx {
     }
     this.pwCooldown = 0;
     this.pwCooldown = s.pwCooldown ?? this.cooldown(new Unit('PureWizard'), {}, false);
+    const up = (cd: number, dur: number) => (cd <= 0 ? 0 : this.pwCooldown ? hourglassSim(cd, this.pwCooldown, dur)[1] : Math.min(1, dur / cd));
+    this.pbUp = ds ? up(dsCd, skillMax('PointedBone2', 'MaxTime')) : 0;
+    if (s.stoneCooldown > 0) {
+      this.stoneUp = up(s.stoneCooldown, skillMax('StrangeStone', 'MaxTime'));
+      this.stoneHaste = skillMax('StrangeStone');
+      this.heavyStone = skillMax('HeavyStone');
+    }
   }
 
   t(stat: string, el = 0): number {
@@ -628,7 +644,49 @@ function strafeMult(unit: Unit): number {
   return 1.0;
 }
 
+/** Which timed team buffs are up in one dpsAt() evaluation. */
+interface BuffsOn { stone: boolean; pb: boolean }
+
+/**
+ * DPS averaged over the uptime of timed team buffs (Stone's buff on towers, Pointed Bone on the town archers):
+ * dpsAt() with each buff on and off, weighted by how much of the time it is up.
+ */
 export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, out?: { b?: Breakdown }): number {
+  const su = unit.tower && !unit.archer ? ctx.stoneUp : 0;
+  const pu = unit.archer ? ctx.pbUp : 0;
+  const states: [number, BuffsOn][] = [];
+  for (const stone of [true, false]) {
+    for (const pb of [true, false]) {
+      const w = (stone ? su : 1 - su) * (pb ? pu : 1 - pu);
+      if (w > 1e-12) states.push([w, { stone, pb }]);
+    }
+  }
+  if (states.length === 1) return dpsAt(unit, level, gear, target, ctx, out, states[0][1]);
+  let total = 0;
+  const bs: [number, Breakdown][] = [];
+  for (const [w, on] of states) {
+    const o: { b?: Breakdown } | undefined = out ? {} : undefined;
+    total += w * dpsAt(unit, level, gear, target, ctx, o, on);
+    if (o?.b) bs.push([w, o.b]);
+  }
+  if (out && bs.length === states.length) out.b = blendBreakdown(bs);
+  return total;
+}
+
+/** Uptime-weighted average of breakdowns: numbers averaged, Skill DPS parts averaged by label. */
+function blendBreakdown(bs: [number, Breakdown][]): Breakdown {
+  const b = { ...bs[0][1] } as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(b)) {
+    if (typeof v === 'number') b[k] = bs.reduce((t, [w, x]) => t + w * ((x as unknown as Record<string, number>)[k] ?? 0), 0);
+  }
+  b.skillParts = bs[0][1].skillParts.map((p) => ({
+    ...p, value: bs.reduce((t, [w, x]) => t + w * (x.skillParts.find((q) => q.label === p.label)?.value ?? 0), 0),
+  }));
+  return b as unknown as Breakdown;
+}
+
+function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, out: { b?: Breakdown } | undefined,
+  on: BuffsOn): number {
   if (!unit.damage || !unit.interval || !unit.canHit(target)) return 0.0;
   const el = unit.element;
   const archer = unit.archer;
@@ -651,6 +709,8 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   const mastery = ctx.pskill[masteryKey[el ?? ''] ?? ''] ?? 0;
   let inc = mastery + (ctx.pskill.Damage ?? 0) + g('DamagePercent') + g(ELEM_DMG_STAT[el ?? ''] ?? '-');
   if (unit.commander) inc += ctx.guildLeaderDamage + ctx.fieldMastery;
+  // Stone III's Heavy Stone: Buff 'Damage' on towers, so it adds to increased damage like Field Mastery
+  if (on.stone) inc += ctx.heavyStone;
   if (el && el === ctx.baseElement) inc += ctx.baseDamage;
   if (!archer) {
     inc += ctx.pskill.HeroDamage ?? 0;
@@ -696,7 +756,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   let cc = (ctx.pskill.CritChance ?? 0) + g('CritChance') + g('orb:CritChance')
     + ctx.telem(el, 'CritChance') + ctx.tclass(unit, 'CritChance')
     + (archer ? ctx.treasure('ArcherCritChance') + ctx.treasure('CritChance') : ctx.treasure('HeroCritChance'));
-  if (archer) cc += ctx.archerPbCc;
+  if (archer && on.pb) cc += ctx.archerPbCc;
   if (unit.kind === 'Hero') cc += ctx.heroDarkSkeletonCc;
   cc += ctx.guildCritChance;
   cc = Math.min(cc, 1.0);
@@ -706,7 +766,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   }
   let cd = BASE_CRIT_DAMAGE + (ctx.pskill.CritDamage ?? 0) + g('CritDamage') + g('orb:CritDamage')
     + ctx.telem(el, 'CritDamage') + ctx.tclass(unit, 'CritDamage')
-    + (archer ? ctx.costume + ctx.archerPbCd : 0)
+    + (archer ? ctx.costume + (on.pb ? ctx.archerPbCd : 0) : 0)
     + selfCd
     + (unit.passives.includes('HeadShot')
       ? applyMod(skillMax('HeadShot'), unit.passiveMods.HeadShot.Value) + tskill('HeadShot', 2) : 0);
@@ -731,6 +791,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     + (!archer && originCode(unit.d.Name) === 87 ? ctx.t('ElfAttackSpeed') : 0);
   if (unit.tower && !archer) asInc += ctx.colony.TowerSpeed ?? 0;
   if (archer) asInc += ctx.colony.ArcherSpeed ?? 0;
+  if (on.stone) asInc += ctx.stoneHaste; // Strange Stone: Haste on towers
   if (!archer && unit.cls === 'Archer') {
     let trio = ctx.teamTrio;
     if (unit.passives.includes('ArcherTrio') && ctx.t('ArcherTrio') > 0) {
@@ -938,6 +999,9 @@ export interface StatSources { atk: Source[]; inc: Source[]; more: Source[]; cc:
 export type SourceNamer = (section: 'treasures' | 'skills' | 'stats' | 'passives', key: string) => string;
 export interface GearPart { label: string; gear: Gear }
 
+/** 0.943 -> '94%' */
+const upPct = (u: number) => `${(u * 100).toFixed(0)}%`;
+
 const plainName: SourceNamer = (_s, k) => k.replace(/([a-z])([A-Z])/g, '$1 $2');
 
 /**
@@ -982,6 +1046,7 @@ export function statSources(unit: Unit, level: number, parts: GearPart[], target
   if (unit.commander) push(src.inc, 'Guild: leader damage', ctx.guildLeaderDamage);
   if (unit.commander) push(src.inc, "Edward's Field Mastery (in team)", ctx.fieldMastery);
   if (el && el === ctx.baseElement) push(src.inc, `Castle base: ${castleBaseName(ctx.baseKey!)} (max level)`, ctx.baseDamage);
+  if (unit.tower && !archer) push(src.inc, `Stone buff: Heavy Stone (${upPct(ctx.stoneUp)} up-time)`, ctx.heavyStone * ctx.stoneUp);
   if (!archer) {
     pskill(src.inc, 'HeroDamage');
     if (unit.cls === 'AttackMage' && unit.passives.includes('ElementalFusion') && ctx.t('ElementalFusion') > 0) {
@@ -1042,7 +1107,7 @@ export function statSources(unit: Unit, level: number, parts: GearPart[], target
   if (archer) {
     treasures(src.cc, 'ArcherCritChance');
     treasures(src.cc, 'CritChance');
-    push(src.cc, 'Pointed Bone (Dark Skeleton III in team)', ctx.archerPbCc);
+    push(src.cc, `Pointed Bone (Dark Skeleton III, ${upPct(ctx.pbUp)} up-time)`, ctx.archerPbCc * ctx.pbUp);
   } else {
     treasures(src.cc, 'HeroCritChance');
   }
@@ -1058,7 +1123,7 @@ export function statSources(unit: Unit, level: number, parts: GearPart[], target
   push(src.cd, 'Passive tree: class crit damage', ctx.tclass(unit, 'CritDamage'));
   if (archer) {
     push(src.cd, `Costume (level ${ctx.s.costumeLevel})`, ctx.costume);
-    push(src.cd, 'Pointed Bone (Dark Skeleton III in team)', ctx.archerPbCd);
+    push(src.cd, `Pointed Bone (Dark Skeleton III, ${upPct(ctx.pbUp)} up-time)`, ctx.archerPbCd * ctx.pbUp);
   }
   for (const p of unit.passives) {
     if (SKILLS[p]?.Buff === 'CritDamage') push(src.cd, `${name('passives', p)} (passive)`, applyMod(skillMax(p), unit.passiveMods[p].Value));
@@ -1082,6 +1147,7 @@ export function statSources(unit: Unit, level: number, parts: GearPart[], target
   if (unit.passives.includes('DualPistols')) push(src.as, `${name('passives', 'DualPistols')} (passive)`, skillMax('DualPistols'));
   if (!archer && originCode(unit.d.Name) === 87) push(src.as, 'Passive tree: elf attack speed', ctx.t('ElfAttackSpeed'));
   if (unit.tower && !archer) push(src.as, 'Elf colonies: tower attack speed', ctx.colony.TowerSpeed ?? 0);
+  if (unit.tower && !archer) push(src.as, `Stone buff: Strange Stone (${upPct(ctx.stoneUp)} up-time)`, ctx.stoneHaste * ctx.stoneUp);
   if (archer) push(src.as, 'Hell colonies: archer attack speed', ctx.colony.ArcherSpeed ?? 0);
   if (!archer && unit.cls === 'Archer') {
     const own = unit.passives.includes('ArcherTrio') && ctx.t('ArcherTrio') > 0

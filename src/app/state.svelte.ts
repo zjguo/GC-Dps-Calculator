@@ -39,6 +39,10 @@ function load(): Saved {
     if (!raw) return base;
     const s = JSON.parse(raw) as Partial<Saved>;
     const out: Saved = { ...base, ...s, settings: { ...base.settings, ...(s.settings ?? {}) } };
+    // older saves had Dark Skeleton III as an on/off switch: off means no Dark Skeleton (cooldown 0)
+    const old = s.settings as { darkSkeleton?: boolean; darkSkeletonCooldown?: number } | undefined;
+    if (old?.darkSkeleton === false && old.darkSkeletonCooldown === undefined) out.settings.darkSkeletonCooldown = 0;
+    delete (out.settings as { darkSkeleton?: boolean }).darkSkeleton;
     if (!UNIT_LIST.some((u) => u.key === out.unit)) out.unit = base.unit;
     if (!Array.isArray(out.loadouts) || !out.loadouts.length) out.loadouts = base.loadouts;
     if (!Array.isArray(out.excludeOrbs)) out.excludeOrbs = [];
