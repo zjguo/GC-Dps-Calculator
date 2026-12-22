@@ -24,7 +24,7 @@
   const GROUPS: Record<string, (keyof Settings)[]> = {
     account: ['expHero', 'expTower', 'expArcher', 'treasuresOn', 'playerSkillLevels', 'cde', 'guildLevel',
       'uniGuild', 'coloniesComplete', 'springWater', 'treeBridges'],
-    team: ['pwCooldown', 'sharedSand', 'saraQuickPoison', 'darkSkeletonCooldown', 'stoneCooldown', 'edwardFieldMastery', 'teamArcherTrio'],
+    team: ['pwCooldown', 'sharedSand', 'saraQuickPoison', 'darkSkeletonCooldown', 'stoneCooldown', 'edwardFieldMastery', 'solarFireCritChance', 'teamArcherTrio'],
     archer: ['archerCount', 'costumeLevel'],
     castle: ['castleBase'],
   };
@@ -123,6 +123,7 @@
         <label><input type="checkbox" bind:checked={app.s.settings.sharedSand} /> Shared Sand</label>
         <label><input type="checkbox" bind:checked={app.s.settings.saraQuickPoison} /> Sara equipped as leader (Quick Poison)</label>
         <label><input type="checkbox" bind:checked={app.s.settings.edwardFieldMastery} /> Edward in team (Field Mastery, +10% damage for leaders)</label>
+        <label><input type="checkbox" bind:checked={app.s.settings.solarFireCritChance} /> Solar in team (+15% crit chance for Fire units)</label>
       </div>
     </details>
 

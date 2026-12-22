@@ -3,6 +3,12 @@ export interface Release { version: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.2.0',
+    notes: [
+      'Added Solar Buff in Team Settings',
+    ],
+  },
+  {
     version: '1.1.3',
     notes: [
       'Cooldown lines: an item can hold two Cooldown % lines again, just not together with a Cooldown -s line. The Optimal search, Copy to new loadout and the loadout editor follow this rule.',

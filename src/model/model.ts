@@ -62,6 +62,7 @@ export interface Settings {
   stoneCooldown: number; // Stone III's Strange Stone cooldown (s); 0 = not in team
   castleBase: string | null; // a castle base unit key, e.g. BasePoisonCastle; null = none
   edwardFieldMastery: boolean; // Edward in team: Field Mastery, +10% damage for leaders (field units)
+  solarFireCritChance: boolean; // Solar in team: +15% crit chance for Fire units
   teamArcherTrio: number;
   archerCount: number;
   costumeLevel: number;
@@ -86,7 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   treasuresOn: {},
   playerSkillLevels: {}, cde: 26, guildLevel: 20, uniGuild: true, coloniesComplete: true,
   springWater: true, treeBridges: false, pwCooldown: null, sharedSand: true,
-  saraQuickPoison: true, darkSkeletonCooldown: 5, stoneCooldown: 0, edwardFieldMastery: false, castleBase: null, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
+  saraQuickPoison: true, darkSkeletonCooldown: 5, stoneCooldown: 0, edwardFieldMastery: false, solarFireCritChance: false, castleBase: null, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -99,6 +100,12 @@ function count<T>(xs: readonly T[], x: T): number {
   let n = 0;
   for (const y of xs) if (y === x) n++;
   return n;
+}
+
+/** Solar's aura: +15% crit chance for Fire units; Solar always has its own. */
+function solarCc(ctx: Ctx, unit: Unit): number {
+  if (unit.element !== 'Fire') return 0.0;
+  return unit.name === 'Solar' ? skillMax('FireCritChance') : ctx.solarFireCc;
 }
 
 export function skillMax(name: string, field = 'MaxValue'): number {
@@ -384,6 +391,7 @@ export class Ctx {
   stoneHaste = 0;
   heavyStone = 0;
   fieldMastery: number;
+  solarFireCc: number;
   baseElement: string | null = null;
   baseKey: string | null = null;
   baseDamage = 0;
@@ -441,6 +449,8 @@ export class Ctx {
     this.heroDarkSkeletonCc = ds ? 0.05 : 0.0;
     // Edward's Field Mastery: an aura on leaders with Buff 'Damage', so it adds to increased damage like the Damage player skill
     this.fieldMastery = s.edwardFieldMastery ? skillMax('FieldMastery') : 0.0;
+    // Solar's leader aura adds to the crit chance of every Fire unit
+    this.solarFireCc = s.solarFireCritChance ? skillMax('FireCritChance') : 0.0;
     const base = s.castleBase && CASTLE_BASES.includes(s.castleBase) ? UNITS[s.castleBase] : null;
     if (base) {
       this.baseElement = base.Element;
@@ -760,7 +770,7 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
     + (archer ? ctx.treasure('ArcherCritChance') + ctx.treasure('CritChance') : ctx.treasure('HeroCritChance'));
   if (archer && on.pb) cc += ctx.archerPbCc;
   if (unit.kind === 'Hero') cc += ctx.heroDarkSkeletonCc;
-  cc += ctx.guildCritChance;
+  cc += ctx.guildCritChance + solarCc(ctx, unit);
   cc = Math.min(cc, 1.0);
   let selfCd = 0;
   for (const p of unit.passives) {
@@ -1115,6 +1125,7 @@ export function statSources(unit: Unit, level: number, parts: GearPart[], target
   }
   if (unit.kind === 'Hero') push(src.cc, 'Dark Skeleton III in team', ctx.heroDarkSkeletonCc);
   push(src.cc, 'Guild: crit chance', ctx.guildCritChance);
+  push(src.cc, unit.name === 'Solar' ? "Solar's aura (Fire units)" : 'Solar in team (Fire units)', solarCc(ctx, unit));
 
   // crit damage
   push(src.cd, 'Base crit damage (every unit)', BASE_CRIT_DAMAGE);

@@ -25,7 +25,8 @@
   "edwardFieldMastery": false,
   "castleBase": null,
   "darkSkeletonCooldown": 5,
-  "stoneCooldown": 0
+  "stoneCooldown": 0,
+  "solarFireCritChance": false
  },
  {
   "resist": 0.5,
@@ -56,7 +57,8 @@
   "edwardFieldMastery": false,
   "castleBase": "BasePoisonCastle",
   "darkSkeletonCooldown": 0,
-  "stoneCooldown": 20
+  "stoneCooldown": 20,
+  "solarFireCritChance": false
  },
  {
   "resist": 0.0,
@@ -86,6 +88,7 @@
   "edwardFieldMastery": true,
   "castleBase": "BaseFireCastle",
   "darkSkeletonCooldown": 5,
-  "stoneCooldown": 0
+  "stoneCooldown": 0,
+  "solarFireCritChance": true
  }
 ]
