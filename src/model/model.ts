@@ -616,6 +616,8 @@ export interface Breakdown {
   basic: number; active: number; cooldown: number | null; cooldownRaw: number | null; kind: string | undefined; arrows: number;
   hits: number; skillHits: number | null;
   blessed: number; soul: number; poison: number; state: number; fly_tree: number;
+  /** Poison units only (else null): share of poison damage dealt at once, and the damage-over-time bonus on each hit. */
+  poisonInstant: number | null; poisonDot: number | null;
   /** What Skill DPS (active) is made of: each value is DPS, summing to active; sub-lines explain the main skill. */
   skillParts: Source[];
 }
@@ -783,6 +785,8 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   let v = 0, up = 0;
   let skillHits: number | null = null;
   const parts: Source[] = [];
+  // the Skill DPS breakdown is only built when asked for (the optimizer calls dps() very often)
+  const addPart = out ? (f: () => Source) => { parts.push(f()); } : (_f: () => Source) => {};
   const sk = (n: string) => n.replace(/([a-z])([A-Z])/g, '$1 $2');
   const x2 = (f: number) => '×' + f.toFixed(2);
   const pc = (f: number) => (f * 100).toFixed(2) + '%';
@@ -805,40 +809,40 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
       const area = isAreaNuke(unit) ? 1 + g('AreaSkillDamage') : 1;
       act = n * v * hit / crit * sCrit * area / cdn;
       skillHits = n;
-      parts.push({ label: sk(activeName), value: act, sub: [
+      addPart(() => ({ label: sk(activeName), value: act, sub: [
         { label: 'Hit before crit', value: hit / crit, text: (hit / crit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
         { label: 'Skill damage', value: v, text: x2(v) },
         { label: 'Hits per cast', value: n, text: n.toFixed(2) },
         { label: 'Skill crit (average)', value: sCrit, text: x2(sCrit) },
         ...(isAreaNuke(unit) ? [{ label: 'Area skill damage (red lines)', value: area, text: x2(area) }] : []),
-        { label: 'Divided by cooldown', value: cdn, text: cdn.toFixed(2) + ' s' },
-      ] });
+        { label: 'Divided by cooldown', value: cdn!, text: cdn!.toFixed(2) + ' s' },
+      ] }));
     } else if (kind === 'asbuff') {
       act = hit * (rate(v) - rate(0)) * up * arrows;
       skillHits = hits;
-      parts.push({ label: `Extra attacks from ${sk(activeName)}`, value: act, sub: [
+      addPart(() => ({ label: `Extra attacks from ${sk(activeName)}`, value: act, sub: [
         { label: 'Attack speed bonus', value: v, text: '+' + pc(v) },
         { label: 'Uptime', value: up, text: pc(up) },
-      ] });
+      ] }));
     } else if (kind === 'strafe') {
       const claw = unit.weapon === 'Claw' || unit.bow ? v : 1.0;
       act = hit * (rate(0, strafeMult(unit)) * arrowsStrafe * claw - rate(0) * arrows) * up;
       skillHits = hitsStrafe;
-      parts.push({ label: `Extra damage from ${sk(activeName)}`, value: act, sub: [
+      addPart(() => ({ label: `Extra damage from ${sk(activeName)}`, value: act, sub: [
         { label: 'Hits per attack', value: hitsStrafe, text: hitsStrafe.toFixed(2) },
         ...(claw !== 1 ? [{ label: 'Skill damage', value: claw, text: x2(claw) }] : []),
         { label: 'Uptime', value: up, text: pc(up) },
-      ] });
+      ] }));
     } else if (kind === 'dmgbuff') {
       // Lightning Arrow: while active, attacks deal v times their damage (doubled again against flying with the tree node)
       let mult = v;
       if (activeName === 'LightningArrow' && FLY_TARGETS.includes(target)) mult *= 1 + ctx.t('LightningArrowAirDamage');
       act = basic * (mult - 1) * up;
       skillHits = hits;
-      parts.push({ label: `Extra damage from ${sk(activeName)}`, value: act, sub: [
+      addPart(() => ({ label: `Extra damage from ${sk(activeName)}`, value: act, sub: [
         { label: 'Basic damage multiplier', value: mult, text: x2(mult) },
         { label: 'Uptime', value: up, text: pc(up) },
-      ] });
+      ] }));
     }
   }
   let soul = 0.0;
@@ -850,13 +854,13 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     ht += Math.min(g('SkillDuration'), 0.8);
     soul = sv * hit * Math.min(1.0, ht / hcd);
     act += soul;
-    parts.push({ label: 'Soul Consume (during Honey Trap)', value: soul });
+    addPart(() => ({ label: 'Soul Consume (during Honey Trap)', value: soul }));
   }
   if (unit.active === 'PoisonDrone') {
     const dv = applyMod(skillMax('PoisonDrone'), unit.mods.Value) + tskill('PoisonDrone', 2);
     const drone = basic * ctx.t('SummonDroneOnAttack') * dv;
     act += drone;
-    if (drone) parts.push({ label: 'Drones summoned by attacks (passive tree)', value: drone });
+    if (drone) addPart(() => ({ label: 'Drones summoned by attacks (passive tree)', value: drone }));
   }
   if (unit.auto.name === 'AutoThunderBolts') {
     const amods = unit.auto.Modifiers || {};
@@ -866,11 +870,11 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     if (kind === 'asbuff' && (unit.active === 'QuickCharge' || unit.active === 'TNTFactory')) bcd /= 1 + v * up;
     const bolts = bn * bv * hit / bcd;
     act += bolts;
-    parts.push({ label: 'Auto Thunder Bolts', value: bolts, sub: [
+    addPart(() => ({ label: 'Auto Thunder Bolts', value: bolts, sub: [
       { label: 'Bolts', value: bn, text: bn.toFixed(2) },
       { label: 'Skill damage', value: bv, text: x2(bv) },
       { label: 'Cooldown', value: bcd, text: bcd.toFixed(2) + ' s' },
-    ] });
+    ] }));
   }
   // Death Worm II's Small Worm: a second worm attacking at the main worm's speed, each hit at `wv` times the damage
   let worm = 0.0, wormHit = 0.0;
@@ -879,13 +883,14 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     wormHit = wv * hit;
     worm = wormHit * rate(0) * hits;
     act += worm;
-    parts.push({ label: 'Small Worm (second worm, same attack speed)', value: worm, sub: [
+    addPart(() => ({ label: 'Small Worm (second worm, same attack speed)', value: worm, sub: [
       { label: 'Damage per hit', value: wv, text: x2(wv) },
       { label: 'Attacks per second', value: rate(0), text: rate(0).toFixed(2) },
-    ] });
+    ] }));
   }
   let poison = 0.0;
   let pr = 0.0;
+  let poisonDot: number | null = null;
   const st = archer ? 0 : g('PoisonStack');
   const direct = basic + act - worm;
   if (el === 'Poison' && ctx.telem(el, 'Poison') > 0) {
@@ -893,12 +898,13 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     const r = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.t('PoisonInstantDamagePerBoost') * st + ctx.quickPoison));
     poison = k * (r * direct + (1 - r) * Math.min(direct, hit / POISON_DOT_TIME));
     pr = r;
+    poisonDot = k;
     if (worm) {
       // the Small Worm's poison gets no Poison Power: base damage over time and base share dealt at once only
       const k0 = ctx.telem(el, 'PoisonDoT');
       const r0 = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.quickPoison));
       const wp = k0 * (r0 * worm + (1 - r0) * Math.min(worm, wormHit / POISON_DOT_TIME));
-      if (wp) parts.push({ label: 'Small Worm poison (no Poison Power)', value: wp });
+      if (wp) addPart(() => ({ label: 'Small Worm poison (no Poison Power)', value: wp }));
       act += wp;
     }
   }
@@ -914,11 +920,12 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     }
   }
   act += poison;
-  if (poison) parts.push({ label: 'Poison damage (on basic and skill hits)', value: poison });
+  if (poison) addPart(() => ({ label: 'Poison damage (on basic and skill hits)', value: poison }));
   if (out) {
     out.b = {
       orig, flat, exp, atk, inc, boss, fly, more, cc, cd, crit, resist: 1 + resist, hit, as_inc: asInc,
       rate: rate(0), basic, active: act, skillParts: parts, cooldown: cdn, cooldownRaw: cdRaw, kind, arrows, hits, skillHits, blessed, soul, poison, state, fly_tree: flyTree,
+      poisonInstant: poisonDot === null ? null : pr, poisonDot,
     };
   }
   return basic + act;

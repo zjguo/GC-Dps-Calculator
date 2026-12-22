@@ -1,5 +1,6 @@
 <script lang="ts">
   import { TA_WEAPONS } from '../model/model';
+  import { TREASURES } from '../model/data';
   import {
     candidates, duplicateLine, lineRangeDisplay, markLine, markOrb, markRune, orbRangeDisplay, rowOptions, runeRangeDisplay,
     runeStat, shapeOf, statUnit, unitFor, type Loadout, type Mark, type ValueUnit,
@@ -16,6 +17,9 @@
   // AccessorySlot is "All" for every unit (any accessory fits)
   const slotNames = $derived([unit.d.WeaponSlot ? String(unit.d.WeaponSlot) : 'Weapon', 'Accessory']);
 
+  // Poison Bow's own poison damage at max level (ArcherPoisonDamage)
+  const pb = TREASURES.PoisonBow.Stat1;
+  const bowPoison = pb.Value + pb.LevelPerValue * ((TREASURES.PoisonBow.MaxLevel ?? 1) - 1);
   const SUFFIX: Record<ValueUnit, string> = { pct: '%', sec: 's', int: '' };
   const fmtRange = ([a, b]: [number, number], u: ValueUnit) => `Roll range ${a}–${b}${SUFFIX[u]}`;
 
@@ -95,6 +99,11 @@
         <select value={loadout.weapon} disabled={readonly} onchange={(e) => (loadout.weapon = (e.currentTarget as HTMLSelectElement).value)}>
           {#each TA_WEAPONS as w}<option value={w}>{weaponName(w)}</option>{/each}
         </select>
+        {#if loadout.weapon === 'PoisonBow'}<button type="button" class="tip ghost srcbtn" aria-label="Poison Bow poison damage: details">+{(bowPoison * 100).toFixed(2)}% poison
+          <span class="tiptext box">
+            <span>Poison Bow poison damage</span><span class="num">+{(bowPoison * 100).toFixed(2)}%</span>
+            <span class="muted note">A separate damage over time that ignores resistance.</span>
+          </span></button>{/if}
       </label>
       <label>
         <span class="muted small">Item layout</span>
@@ -138,6 +147,10 @@
   .line :global(select) { width: 100%; }
   select.rune { color: #c9b8ff; }
   select.red { color: #ff8a80; }
+  .srcbtn { color: var(--text); font: inherit; font-size: 0.85rem; padding: 0 0 0 0.4rem; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+  .tiptext.box { white-space: normal; width: max-content; max-width: min(20rem, calc(100vw - 3rem)); }
+  .tiptext .num { white-space: nowrap; text-align: right; }
+  .tiptext .note { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 0.25rem; }
   option { color: var(--text); background: var(--panel); }
   option.red { color: #ff8a80; }
   .val { display: flex; align-items: center; gap: 0.25rem; }

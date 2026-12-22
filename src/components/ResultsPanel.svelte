@@ -76,7 +76,8 @@
   const srcValue = (key: keyof StatSources, s: Source) =>
     key === 'atk' ? `+${fmt(s.value)}` : key === 'more' ? plusPct(s.add ? s.value : s.value - 1) : plusPct(s.value);
 
-  type Row = [string, (b: Breakdown) => string, boolean?, (keyof StatSources | 'skill')?];
+  const anyPoison = $derived(cols.some((c) => c.stats && c.stats.poisonDot !== null));
+  type Row = [string, (b: Breakdown) => string, boolean?, (keyof StatSources | 'skill')?, boolean?];
   const ROWS: Row[] = $derived([
     ['Basic DPS', (b) => fmt(b.basic * app.squad)],
     ['Basic hits per attack', (b) => count(b.hits)],
@@ -90,6 +91,11 @@
     ['Crit chance', (b) => pct(b.cc), false, 'cc'],
     ['Crit damage', (b) => signed(b.cd), false, 'cd'],
     ['Attack speed', (b) => signed(b.as_inc), false, 'as'],
+    // poison units only (green rows)
+    ...(anyPoison ? [
+      ['Instant poison share', (b: Breakdown) => (b.poisonInstant === null ? '—' : pct(b.poisonInstant)), false, undefined, true],
+      ['Poison DoT damage increase', (b: Breakdown) => (b.poisonDot === null ? '—' : signed(b.poisonDot)), false, undefined, true],
+    ] as Row[] : []),
   ]);
 </script>
 
@@ -127,8 +133,8 @@
           {/each}
         </tr>
         {#if more}
-          {#each ROWS as [label, f, tip, key]}
-            <tr class="detail">
+          {#each ROWS as [label, f, tip, key, green]}
+            <tr class={['detail', { poison: green }]}>
               <th scope="row">{label}{#if tip}<button type="button" class="tip ghost" aria-label="How the average skill cooldown is calculated">?
                 <span class="tiptext prose">
                   {#if hourglass}
@@ -187,6 +193,7 @@
   tbody th { text-align: left; font-weight: 500; color: var(--muted); }
   tr.main td { font-size: 1.15rem; font-weight: 700; }
   tr.detail th, tr.detail td { font-size: 0.9rem; }
+  tr.poison th, tr.poison td { background: #5fd06a14; color: #8fe39a; }
   th.opt, td:last-child { background: #7fc27a12; }
   .best { background: #e07a2c1f; }
   thead th.best button { color: var(--accent-2); }

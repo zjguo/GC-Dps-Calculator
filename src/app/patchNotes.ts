@@ -3,6 +3,14 @@ export interface Release { version: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.1.1',
+    notes: [
+      'Results: poison units get two green rows, Instant poison share and Poison DoT damage increase.',
+      "Town archer: with the Poison Bow selected, a note under the weapon explains that the bow's +100% poison damage is a separate damage over time that ignores resistance.",
+      'The Optimal search is about 3× faster.',
+    ],
+  },
+  {
     version: '1.1.0',
     notes: [
       'Treasures: Golden Heart and Gold Bar removed (they only gave gold). Sharp Arrow and Mechanic Quiver added.',
