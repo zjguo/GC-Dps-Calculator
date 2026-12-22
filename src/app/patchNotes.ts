@@ -3,6 +3,12 @@ export interface Release { version: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.2.1',
+    notes: [
+      "Lightning Arrow fixed: each arrow hits its own target normally and also deals 480% to 2 other nearby enemies (580% against flying). Before, the 480% wrongly went to the main target.",
+    ],
+  },
+  {
     version: '1.2.0',
     notes: [
       'Added Solar Buff in Team Settings',

@@ -907,13 +907,17 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
         { label: 'Uptime', value: up, text: pc(up) },
       ] }));
     } else if (kind === 'dmgbuff') {
-      // Lightning Arrow: while active, attacks deal v times their damage (doubled again against flying with the tree node)
+      // Lightning Arrow: while active, each arrow still hits its own target normally, and also deals
+      // v times a hit to `others` other nearby enemies (the tree's air bonus adds to v against flying)
       let mult = v;
-      if (activeName === 'LightningArrow' && FLY_TARGETS.includes(target)) mult *= 1 + ctx.t('LightningArrowAirDamage');
-      act = basic * (mult - 1) * up;
-      skillHits = hits;
-      addPart(() => ({ label: `Extra damage from ${sk(activeName)}`, value: act, sub: [
-        { label: 'Basic damage multiplier', value: mult, text: x2(mult) },
+      if (activeName === 'LightningArrow' && FLY_TARGETS.includes(target)) mult += ctx.t('LightningArrowAirDamage');
+      const others = skillCount(unit, activeName, unit.mods);
+      act = basic * mult * others * up;
+      skillHits = hits * (1 + others);
+      addPart(() => ({ label: `Damage to other enemies from ${sk(activeName)}`, value: act, sub: [
+        { label: 'Basic DPS', value: basic, text: basic.toLocaleString('en-US', { maximumFractionDigits: 0 }) },
+        { label: 'Skill damage', value: mult, text: x2(mult) },
+        { label: 'Other enemies per arrow', value: others, text: others.toFixed(2) },
         { label: 'Uptime', value: up, text: pc(up) },
       ] }));
     }
