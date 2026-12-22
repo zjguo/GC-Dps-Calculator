@@ -3,6 +3,12 @@ export interface Release { version: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.3.2',
+    notes: [
+      'More damage breakdown shows each source as a multiplier (×1.15) instead of a percentage, since they multiply together.',
+    ],
+  },
+  {
     version: '1.3.1',
     notes: [
       'Simplified the Single Target DPS and Multi-Target DPS tooltips.',

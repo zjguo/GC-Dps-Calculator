@@ -77,8 +77,10 @@
   const activeSkill = $derived(unitFor(app.s.unit).active);
 
   const plusPct = signed;
+  /** A more-damage multiplier: ×1.305, ×1.15 (up to 3 decimals). */
+  const times = (x: number) => '×' + Number(x.toFixed(3));
   const srcValue = (key: keyof StatSources, s: Source) =>
-    key === 'atk' ? `+${fmt(s.value)}` : key === 'more' ? plusPct(s.add ? s.value : s.value - 1) : plusPct(s.value);
+    key === 'atk' ? `+${fmt(s.value)}` : key === 'more' ? (s.add ? plusPct(s.value) : times(s.value)) : plusPct(s.value);
 
   const anyPoison = $derived(cols.some((c) => c.stats && c.stats.poisonDot !== null));
   type Row = [string, (b: Breakdown) => string, boolean?, (keyof StatSources | 'skill')?, boolean?];
@@ -187,7 +189,7 @@
                         {:else}
                           <span class="muted">No sources</span><span></span>
                         {/each}
-                        <span class="total">Total</span><span class="num total">{f(c.stats)}</span>
+                        <span class="total">Total</span><span class="num total">{key === 'more' ? times(c.stats.more) : f(c.stats)}</span>
                         {#if key === 'cc' && c.sources.cc.reduce((t, x) => t + x.value, 0) > 1}
                           <span class="muted note">Capped at 100%</span>
                         {/if}
