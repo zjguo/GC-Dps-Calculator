@@ -49,10 +49,15 @@ describe('dps', () => {
   });
 });
 
+// The optimizer cases are slow (a full Optimal search each). `npm test` checks every third one;
+// `npm run test:full` checks them all.
+const FULL = import.meta.env.MODE === 'full';
+const optSample = FULL ? optCases : optCases.filter((_: unknown, i: number) => i % 3 === 0);
+
 describe('optimize', () => {
-  it(`matches ${optCases.length} reference cases`, { timeout: 300000 }, () => {
+  it(`matches ${optSample.length} of ${optCases.length} reference cases`, { timeout: 300000 }, () => {
     const bad: string[] = [];
-    for (const c of optCases) {
+    for (const c of optSample) {
       const ctx = ctxs[c.variant];
       const u = unitFor(c, ctx);
       const [line, rune, orb] = c.rolls;
@@ -86,5 +91,30 @@ describe('stat sources', () => {
       }
     }
     expect(bad.slice(0, 15)).toEqual([]);
+  });
+});
+
+describe('skill DPS parts', () => {
+  it('add up to Skill DPS in every reference case', { timeout: 60000 }, () => {
+    const bad: string[] = [];
+    for (const c of dpsCases) {
+      const ctx = ctxs[c.variant];
+      const out: { b?: Breakdown } = {};
+      dps(unitFor(c, ctx), c.level, c.gear, c.target as Target, ctx, out);
+      if (!out.b) continue;
+      const sum = out.b!.skillParts.reduce((t, p) => t + p.value, 0);
+      if (!close(sum, out.b!.active)) bad.push(`${c.unit} ${c.target}: ${sum} vs ${out.b!.active}`);
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
+  });
+
+  it('area skill damage raises area skills only', () => {
+    const ctx = ctxs[0];
+    ctx.weapon = 'FlameBow';
+    const area = new Unit('DarkFireSorcerer');
+    const other = new Unit('DarkAssassin');
+    const run = (u: Unit, g: Record<string, number>) => { const o: { b?: Breakdown } = {}; dps(u, 10000, g, 'boss', ctx, o); return o.b!.active; };
+    expect(run(area, { AreaSkillDamage: 1 }) / run(area, {})).toBeCloseTo(2, 6);
+    expect(run(other, { AreaSkillDamage: 1 })).toBeCloseTo(run(other, {}), 6);
   });
 });

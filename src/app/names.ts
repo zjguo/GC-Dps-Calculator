@@ -8,6 +8,7 @@ const pick = (section: string, key: string) => N[section]?.[key] ?? words(key);
 
 export const unitName = (k: string) => pick('units', k);
 export const statName = (k: string) => pick('stats', k);
+export const treasureName = (k: string) => pick('weapons', k);
 export const runeName = (k: string) => pick('runes', k);
 export const orbName = (k: string) => pick('orbs', k);
 export const weaponName = (k: string) => pick('weapons', k);

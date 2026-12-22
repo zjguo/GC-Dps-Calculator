@@ -11,6 +11,7 @@ export const DEFAULTS: Settings = {
   stunned: true,
   archerCount: 20,
   costumeLevel: 6, // max
+  treasuresOn: { PowerGlove: true, SharpArrow: false, MechanicQuiver: false },
   // e.g. resist: 0.5, expHero: 300, ...
 };
 

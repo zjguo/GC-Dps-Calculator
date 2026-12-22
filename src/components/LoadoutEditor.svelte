@@ -1,7 +1,7 @@
 <script lang="ts">
   import { TA_WEAPONS } from '../model/model';
   import {
-    candidates, lineRangeDisplay, markLine, markOrb, markRune, orbRangeDisplay, rowStats, runeRangeDisplay,
+    candidates, duplicateLine, lineRangeDisplay, markLine, markOrb, markRune, orbRangeDisplay, rowOptions, runeRangeDisplay,
     runeStat, shapeOf, statUnit, unitFor, type Loadout, type Mark, type ValueUnit,
   } from '../app/loadout';
   import { orbName, runeName, statName, weaponName } from '../app/names';
@@ -19,7 +19,7 @@
   const SUFFIX: Record<ValueUnit, string> = { pct: '%', sec: 's', int: '' };
   const fmtRange = ([a, b]: [number, number], u: ValueUnit) => `Roll range ${a}–${b}${SUFFIX[u]}`;
 
-  interface Row { kind: 'line' | 'rune'; idx: number; options: string[]; red: string[]; mark: Mark; unit: ValueUnit; range: string; placeholder: string }
+  interface Row { kind: 'line' | 'rune'; idx: number; options: string[]; red: string[]; mark: Mark; unit: ValueUnit; range: string; placeholder: string; why?: string }
 
   /** Per item: the visible line and rune rows with their options and validation marks. */
   const rows: Row[][] = $derived(
@@ -27,7 +27,8 @@
       ...item.lines.slice(0, shape.lines).map((e, row): Row => {
         const u = statUnit(e.stat || 'DamagePercent');
         return {
-          kind: 'line', idx: row, options: rowStats(c, shape, row), red: c.red, mark: markLine(c, shape, row, e), unit: u,
+          kind: 'line', idx: row, options: rowOptions(c, shape, row, item.lines), red: c.red, mark: markLine(c, shape, row, e, item.lines), unit: u,
+          why: duplicateLine(shape, row, item.lines) ? `Only one ${statName(e.stat)} line per item — not counted` : undefined,
           range: e.stat ? fmtRange(lineRangeDisplay(e.stat), u) : '',
           placeholder: row === shape.redRow ? 'Line or red line…' : 'Line…',
         };
@@ -65,7 +66,7 @@
   <select
     {value} disabled={readonly} aria-label={aria}
     class={{ 'mark-invalid': r.mark === 'invalid', red: r.red.includes(value), rune: r.kind === 'rune' }}
-    title={r.mark === 'invalid' ? `${who} can't use ${label(r.kind, value)} here — not counted` : ''}
+    title={r.mark === 'invalid' ? (r.why ?? `${who} can't use ${label(r.kind, value)} here — not counted`) : ''}
     onchange={(e) => apply((e.currentTarget as HTMLSelectElement).value)}
   >
     <option value="">{r.placeholder}</option>

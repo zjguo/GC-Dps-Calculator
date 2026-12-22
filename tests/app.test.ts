@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Ctx, DEFAULT_SETTINGS, dps, MAX_ROLLS, Unit, type Target } from '../src/model/model';
-import { candidates, emptyLoadout, gearOf, missing, rollsOf, selectionToLoadout, unitFor } from '../src/app/loadout';
+import { Ctx, DEFAULT_SETTINGS, dps, MAX_ROLLS, N_ITEMS, optimize, Unit, type Target } from '../src/model/model';
+import { DEFAULTS } from '../src/app/defaults';
+import {
+  candidates, emptyLoadout, gearOf, markLine, missing, rollsOf, rowOptions, selectionToLoadout, shapeOf, unitFor,
+} from '../src/app/loadout';
 import { findOptimal } from '../src/app/optimal';
 
 const UNITS = ['SharpenSuccubus', 'DarkSorceressIII', 'LightningArcherII', 'FlameOgre', 'TownArcher'];
@@ -73,5 +76,30 @@ describe('optimal orb exclusions', () => {
     expect(without.dps).toBeLessThanOrEqual(free.dps);
     const all = candidates(unitFor('SharpenSuccubus')).orbs;
     expect(findOptimal({ ...req, excludeOrbs: all })!.sel.orb).toBeNull();
+  });
+});
+
+describe('one Cooldown % line per item', () => {
+  it('the editor offers and counts only one per item, and Copy to new loadout keeps them apart', () => {
+    const u = unitFor('DarkFireSorcerer');
+    const c = candidates(u);
+    const shape = shapeOf(c);
+    const lines = [{ stat: 'Cooldown', value: 9 }, { stat: 'Cooldown', value: 9 }, { stat: '', value: null }];
+    expect(rowOptions(c, shape, 0, lines)).toContain('Cooldown');
+    expect(rowOptions(c, shape, 1, lines)).not.toContain('Cooldown');
+    expect(rowOptions(c, shape, 2, lines)).not.toContain('Cooldown');
+    expect(markLine(c, shape, 1, lines[1], lines)).toBe('invalid');
+    const l = selectionToLoadout({ lines: ['CritDamage', 'CritDamage', 'CritDamage', 'Cooldown'], specials: ['AreaSkillDamage', 'Cooldown'], runes: [], orb: null },
+      c, MAX_ROLLS, { weapon: '', taLayout: 'lines' }, 'x');
+    for (const it of l.items) expect(it.lines.filter((e) => e.stat === 'Cooldown').length).toBeLessThanOrEqual(1);
+  });
+
+  it('the optimizer never picks more Cooldown % lines than items', { timeout: 120000 }, () => {
+    const ctx = new Ctx(DEFAULTS);
+    for (const k of ['DarkFireSorcerer', 'DarkLightningWizard', 'IceSorceressIII', 'MechanicRambo']) {
+      const r = optimize(new Unit(k), 50000, 'boss', ctx, MAX_ROLLS);
+      const n = [...r.sel.lines, ...r.sel.specials].filter((x) => x === 'Cooldown').length;
+      expect(n, k).toBeLessThanOrEqual(N_ITEMS);
+    }
   });
 });

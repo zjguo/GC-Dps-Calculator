@@ -53,14 +53,13 @@
   });
 
   function fmt(x: number): string {
-    if (!x) return '0';
     for (const [d, s] of [[1e15, 'Q'], [1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']] as [number, string][]) {
-      if (Math.abs(x) >= d) return `${(x / d).toPrecision(3)}${s}`;
+      if (Math.abs(x) >= d) return `${(x / d).toFixed(2)}${s}`;
     }
-    return x.toPrecision(3);
+    return x.toFixed(2);
   }
-  const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
-  const signed = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`;
+  const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
+  const signed = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(2)}%`;
 
   const sec = (x: number | null) => (x === null ? '—' : `${x.toFixed(2)} s`);
 
@@ -70,25 +69,24 @@
     return ctx.hourglassApplies(unitFor(app.s.unit)) ? ctx.pwCooldown : null;
   });
 
-  const count = (x: number | null) => (x === null ? '—' : Number.isInteger(x) ? String(x) : x.toFixed(2));
+  const count = (x: number | null) => (x === null ? '—' : x.toFixed(2));
   const activeSkill = $derived(unitFor(app.s.unit).active);
 
-  const trim = (x: number, d = 1) => x.toFixed(d).replace(/\.0+$/, '');
-  const plusPct = (x: number) => `${x >= 0 ? '+' : '−'}${trim(Math.abs(x) * 100)}%`;
+  const plusPct = signed;
   const srcValue = (key: keyof StatSources, s: Source) =>
-    key === 'atk' ? `+${fmt(s.value)}` : key === 'more' ? (s.add ? `+${s.value.toFixed(2)}` : `×${trim(s.value, 3)}`) : plusPct(s.value);
+    key === 'atk' ? `+${fmt(s.value)}` : key === 'more' ? plusPct(s.add ? s.value : s.value - 1) : plusPct(s.value);
 
-  type Row = [string, (b: Breakdown) => string, boolean?, (keyof StatSources)?];
+  type Row = [string, (b: Breakdown) => string, boolean?, (keyof StatSources | 'skill')?];
   const ROWS: Row[] = $derived([
     ['Basic DPS', (b) => fmt(b.basic * app.squad)],
     ['Basic hits per attack', (b) => count(b.hits)],
-    [activeSkill ? `Skill DPS (${skillName(activeSkill)})` : 'Skill DPS', (b) => fmt(b.active * app.squad)],
+    [activeSkill ? `Skill DPS (${skillName(activeSkill)})` : 'Skill DPS', (b) => fmt(b.active * app.squad), false, 'skill'],
     ['Skill hits per attack', (b) => count(b.skillHits)],
     ['Skill cooldown', (b) => sec(b.cooldownRaw)],
     [hourglass ? `Avg. skill cooldown (PW=${hourglass.toFixed(2)}s)` : 'Avg. skill cooldown', (b) => sec(b.cooldown), true],
     ['Attack', (b) => fmt(b.atk), false, 'atk'],
     ['Increased damage', (b) => signed(b.inc + b.boss + b.fly), false, 'inc'],
-    ['More damage', (b) => `×${b.more.toFixed(2)}`, false, 'more'],
+    ['More damage', (b) => signed(b.more - 1), false, 'more'],
     ['Crit chance', (b) => pct(b.cc), false, 'cc'],
     ['Crit damage', (b) => signed(b.cd), false, 'cd'],
     ['Attack speed', (b) => signed(b.as_inc), false, 'as'],
@@ -144,7 +142,17 @@
                 </span></button>{/if}</th>
               {#each cols as c (c.id)}
                 <td class={["num", { best: c.id === best }]}>
-                  {#if key && c.stats && c.sources}
+                  {#if key === 'skill' && c.stats && c.stats.skillParts.length}
+                    <button type="button" class="tip ghost srcbtn" aria-label={`${label}: every source`}>{f(c.stats)}
+                      <span class="tiptext up right">
+                        {#each c.stats.skillParts as s}
+                          <span>{s.label}</span><span class="num">{fmt(s.value * app.squad)}</span>
+                          {#each s.sub ?? [] as x}<span class="subsrc">{x.label}</span><span class="num">{x.text ?? ''}</span>{/each}
+                        {/each}
+                        <span class="total">Total{app.squad > 1 ? ` (× ${app.squad} archers)` : ''}</span><span class="num total">{f(c.stats)}</span>
+                      </span>
+                    </button>
+                  {:else if key && key !== 'skill' && c.stats && c.sources}
                     <button type="button" class="tip ghost srcbtn" aria-label={`${label}: every source`}>{f(c.stats)}
                       <span class="tiptext up right">
                         {#each c.sources[key] as s}

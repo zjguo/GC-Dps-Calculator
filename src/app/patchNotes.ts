@@ -1,0 +1,23 @@
+/** Release notes, newest first. The first entry's version is the app version shown in the footer. */
+export interface Release { version: string; notes: string[] }
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.1.0',
+    notes: [
+      'Treasures: Golden Heart and Gold Bar removed (they only gave gold). Sharp Arrow and Mechanic Quiver added.',
+      'Treasures: each has an on/off checkbox and always counts at max level. By default Power Glove is on, Sharp Arrow and Mechanic Quiver are off.',
+      'New Castle settings: pick your castle base (Stone, Fire, Poison, Lightning or Frozen, at max level). It adds +15.05% increased damage to units of its element.',
+      "New team option: Edward in team. Field Mastery gives leaders +10% increased damage.",
+      'Area Skill Damage red line added for units with an area skill (Meteor, Ceres, Thunder Storm, Bombard, Frozen Spike, Drill Burst, Wild Fury, Venom Blast, Frost). It multiplies the skill\'s damage, and the Optimal search can pick it.',
+      'Death Worm II: its Small Worm is now counted. It attacks at the main worm\'s speed for full damage, and its poison gets no Poison Power bonus.',
+      'Cooldown % lines: at most one per item. The Optimal search respects this, and the loadout editor no longer offers a second one on the same item.',
+      'Results: Skill DPS has a breakdown tooltip listing what makes up the skill\'s damage.',
+      'Results: More damage is shown as a percentage, and every value has at least 2 decimal places.',
+      'Version number and patch notes at the bottom right of the page.',
+    ],
+  },
+  { version: '1.0.0', notes: ['First release.'] },
+];
+
+export const APP_VERSION = RELEASES[0].version;

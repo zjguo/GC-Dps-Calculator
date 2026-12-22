@@ -19,6 +19,8 @@ const MIN_INTERVAL = 0.05;
 export const ITEM_LEVEL = 101;
 const HOURGLASS_TIME = 5 + 1;
 export const N_ITEMS = 2;
+/** Line stats an item can hold only once (across its normal and third lines). */
+export const ONE_PER_ITEM: readonly string[] = ['Cooldown'];
 const POISON_DOT_TIME = 2.0;
 /** Every unit's crit damage before any bonus: a crit does 1 + crit damage times a normal hit. */
 export const BASE_CRIT_DAMAGE = 1.0;
@@ -43,7 +45,7 @@ export interface Settings {
   expHero: number;
   expTower: number;
   expArcher: number;
-  treasures: Record<string, number>;
+  treasuresOn: Record<string, boolean>; // missing = on
   playerSkillLevels: Record<string, number>;
   cde: number;
   guildLevel: number;
@@ -55,18 +57,33 @@ export interface Settings {
   sharedSand: boolean;
   saraQuickPoison: boolean;
   darkSkeleton: boolean;
+  castleBase: string | null; // a castle base unit key, e.g. BasePoisonCastle; null = none
+  edwardFieldMastery: boolean; // Edward in team: Field Mastery, +10% damage for leaders (field units)
   teamArcherTrio: number;
   archerCount: number;
   costumeLevel: number;
 }
 
+/**
+ * Castle bases with an element damage aura (Stone, Fire, Poison, Lightning, Frozen), at max level.
+ * Their buff is the same stat as an element damage line, so it adds to increased damage for units of that element.
+ */
+export const CASTLE_BASES: string[] = Object.entries(UNITS)
+  .filter(([, v]) => v.Type === 'BaseCastle' && v.Element && (v.PassiveSkills ?? []).some((p: { name: string }) => p.name.endsWith('Base')))
+  .map(([k]) => k);
+/** 'BasePoisonCastle' -> 'Poison Castle' */
+export const castleBaseName = (k: string) => k.replace(/^Base/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+
+/** Account treasures the settings offer, each on or off; always at max level. */
+export const ACCOUNT_TREASURES = ['PowerGlove', 'SharpArrow', 'MechanicQuiver'] as const;
+
 export const DEFAULT_SETTINGS: Settings = {
   resist: 0.85, poisoned: true, slowed: true, frozen: true, stunned: false,
   expHero: 0, expTower: 0, expArcher: 0,
-  treasures: { PowerGlove: 11, GoldenHeart: 11, GoldBar: 11 },
+  treasuresOn: {},
   playerSkillLevels: {}, cde: 26, guildLevel: 20, uniGuild: true, coloniesComplete: true,
   springWater: true, treeBridges: false, pwCooldown: null, sharedSand: true,
-  saraQuickPoison: true, darkSkeleton: true, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
+  saraQuickPoison: true, darkSkeleton: true, edwardFieldMastery: false, castleBase: null, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -358,6 +375,10 @@ export class Ctx {
   archerPbCc: number;
   archerPbCd: number;
   heroDarkSkeletonCc: number;
+  fieldMastery: number;
+  baseElement: string | null = null;
+  baseKey: string | null = null;
+  baseDamage = 0;
   weapon: string | null = null;
   pwCooldown: number;
   private tcache = new Map<string, number>();
@@ -382,7 +403,10 @@ export class Ctx {
     const expLv: Record<string, number> = { ExpHeroDamage: s.expHero, ExpTowerDamage: s.expTower, ExpArcherDamage: s.expArcher };
     this.exp = {};
     for (const k of Object.keys(expLv)) this.exp[k] = (expLv[k] ?? 0) * PSKILLS[k].LevelPerValue;
-    this.treasureLevels = { PowerGlove: 11, GoldenHeart: 11, GoldBar: 11, ...s.treasures };
+    this.treasureLevels = {};
+    for (const k of ACCOUNT_TREASURES) {
+      if (s.treasuresOn?.[k] !== false) this.treasureLevels[k] = TREASURES[k].MaxLevel ?? 1;
+    }
     this.archerTraining = s.uniGuild ? SKILLS.ArcherTraining.MaxValue : 0.0;
     this.heroTraining = s.uniGuild ? SKILLS.HeroTraining.MaxValue : 0.0;
     this.springWater = s.springWater ? SKILLS.WaterDrop.MaxValue : 0.0;
@@ -404,6 +428,15 @@ export class Ctx {
     this.archerPbCd = s.darkSkeleton ? 1.0 : 0.0;
     // and +5% crit chance for heroes
     this.heroDarkSkeletonCc = s.darkSkeleton ? 0.05 : 0.0;
+    // Edward's Field Mastery: an aura on leaders with Buff 'Damage', so it adds to increased damage like the Damage player skill
+    this.fieldMastery = s.edwardFieldMastery ? skillMax('FieldMastery') : 0.0;
+    const base = s.castleBase && CASTLE_BASES.includes(s.castleBase) ? UNITS[s.castleBase] : null;
+    if (base) {
+      this.baseElement = base.Element;
+      this.baseKey = s.castleBase;
+      const aura = (base.PassiveSkills as { name: string }[]).find((p) => p.name.endsWith('Base'))!.name;
+      this.baseDamage = skillMax(aura);
+    }
     this.pwCooldown = 0;
     this.pwCooldown = s.pwCooldown ?? this.cooldown(new Unit('PureWizard'), {}, false);
   }
@@ -522,13 +555,19 @@ export interface Candidates {
   nRunes: number;
 }
 
+/** A damage skill (nuke) whose AttackType is Area: the AreaSkillDamage red line raises its damage. */
+export function isAreaNuke(unit: Unit): boolean {
+  return unit.activeKind() === 'nuke' && SKILLS[unit.active ?? '']?.AttackType === 'Area';
+}
+
 export function candidates(unit: Unit): Candidates {
   const normal = ['DamagePercent', 'AttackSpeed', 'CritChance', 'CritDamage'];
   if (unit.element && unit.element in ELEM_DMG_STAT) normal.push(ELEM_DMG_STAT[unit.element]);
   const hasCdActive = unit.activeKind() !== undefined;
   if (hasCdActive) normal.push('Cooldown');
   const red = ['BossDamage', 'AirDamage', ...(hasCdActive ? ['CooldownInt'] : []),
-    ...(unit.bow && unit.cls === 'Archer' ? ['MultipleShot'] : [])];
+    ...(unit.bow && unit.cls === 'Archer' ? ['MultipleShot'] : []),
+    ...(isAreaNuke(unit) ? ['AreaSkillDamage'] : [])];
   const third = [...normal, ...red];
   const runes = ['DamageRune', 'DamageFlatRune', 'AttackSpeedRune', 'CritDamageRune', 'BossDamageRune'];
   if (unit.element && unit.element in ELEM_RUNE) runes.push(ELEM_RUNE[unit.element]);
@@ -577,6 +616,8 @@ export interface Breakdown {
   basic: number; active: number; cooldown: number | null; cooldownRaw: number | null; kind: string | undefined; arrows: number;
   hits: number; skillHits: number | null;
   blessed: number; soul: number; poison: number; state: number; fly_tree: number;
+  /** What Skill DPS (active) is made of: each value is DPS, summing to active; sub-lines explain the main skill. */
+  skillParts: Source[];
 }
 
 function strafeMult(unit: Unit): number {
@@ -607,7 +648,8 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   };
   const mastery = ctx.pskill[masteryKey[el ?? ''] ?? ''] ?? 0;
   let inc = mastery + (ctx.pskill.Damage ?? 0) + g('DamagePercent') + g(ELEM_DMG_STAT[el ?? ''] ?? '-');
-  if (unit.commander) inc += ctx.guildLeaderDamage;
+  if (unit.commander) inc += ctx.guildLeaderDamage + ctx.fieldMastery;
+  if (el && el === ctx.baseElement) inc += ctx.baseDamage;
   if (!archer) {
     inc += ctx.pskill.HeroDamage ?? 0;
     if (unit.cls === 'AttackMage' && unit.passives.includes('ElementalFusion') && ctx.t('ElementalFusion') > 0) {
@@ -740,6 +782,10 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
   let cdRaw: number | null = null;
   let v = 0, up = 0;
   let skillHits: number | null = null;
+  const parts: Source[] = [];
+  const sk = (n: string) => n.replace(/([a-z])([A-Z])/g, '$1 $2');
+  const x2 = (f: number) => '×' + f.toFixed(2);
+  const pc = (f: number) => (f * 100).toFixed(2) + '%';
   if (kind) {
     const activeName = unit.active!;
     cdn = ctx.cooldown(unit, gear);
@@ -756,21 +802,43 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
       const sCrit = 1 + Math.min(cc + tskill(activeName, 7), 1.0) * (cd + tskill(activeName, 8));
       let n = MULTI_HIT_NUKES.has(activeName) ? skillCount(unit, activeName, unit.mods) : 1;
       if (activeName === 'Meteor' && ctx.t('MeteorTargeting') < 1) n = 1;
-      act = n * v * hit / crit * sCrit / cdn;
+      const area = isAreaNuke(unit) ? 1 + g('AreaSkillDamage') : 1;
+      act = n * v * hit / crit * sCrit * area / cdn;
       skillHits = n;
+      parts.push({ label: sk(activeName), value: act, sub: [
+        { label: 'Hit before crit', value: hit / crit, text: (hit / crit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
+        { label: 'Skill damage', value: v, text: x2(v) },
+        { label: 'Hits per cast', value: n, text: n.toFixed(2) },
+        { label: 'Skill crit (average)', value: sCrit, text: x2(sCrit) },
+        ...(isAreaNuke(unit) ? [{ label: 'Area skill damage (red lines)', value: area, text: x2(area) }] : []),
+        { label: 'Divided by cooldown', value: cdn, text: cdn.toFixed(2) + ' s' },
+      ] });
     } else if (kind === 'asbuff') {
       act = hit * (rate(v) - rate(0)) * up * arrows;
       skillHits = hits;
+      parts.push({ label: `Extra attacks from ${sk(activeName)}`, value: act, sub: [
+        { label: 'Attack speed bonus', value: v, text: '+' + pc(v) },
+        { label: 'Uptime', value: up, text: pc(up) },
+      ] });
     } else if (kind === 'strafe') {
       const claw = unit.weapon === 'Claw' || unit.bow ? v : 1.0;
       act = hit * (rate(0, strafeMult(unit)) * arrowsStrafe * claw - rate(0) * arrows) * up;
       skillHits = hitsStrafe;
+      parts.push({ label: `Extra damage from ${sk(activeName)}`, value: act, sub: [
+        { label: 'Hits per attack', value: hitsStrafe, text: hitsStrafe.toFixed(2) },
+        ...(claw !== 1 ? [{ label: 'Skill damage', value: claw, text: x2(claw) }] : []),
+        { label: 'Uptime', value: up, text: pc(up) },
+      ] });
     } else if (kind === 'dmgbuff') {
       // Lightning Arrow: while active, attacks deal v times their damage (doubled again against flying with the tree node)
       let mult = v;
       if (activeName === 'LightningArrow' && FLY_TARGETS.includes(target)) mult *= 1 + ctx.t('LightningArrowAirDamage');
       act = basic * (mult - 1) * up;
       skillHits = hits;
+      parts.push({ label: `Extra damage from ${sk(activeName)}`, value: act, sub: [
+        { label: 'Basic damage multiplier', value: mult, text: x2(mult) },
+        { label: 'Uptime', value: up, text: pc(up) },
+      ] });
     }
   }
   let soul = 0.0;
@@ -782,10 +850,13 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     ht += Math.min(g('SkillDuration'), 0.8);
     soul = sv * hit * Math.min(1.0, ht / hcd);
     act += soul;
+    parts.push({ label: 'Soul Consume (during Honey Trap)', value: soul });
   }
   if (unit.active === 'PoisonDrone') {
     const dv = applyMod(skillMax('PoisonDrone'), unit.mods.Value) + tskill('PoisonDrone', 2);
-    act += basic * ctx.t('SummonDroneOnAttack') * dv;
+    const drone = basic * ctx.t('SummonDroneOnAttack') * dv;
+    act += drone;
+    if (drone) parts.push({ label: 'Drones summoned by attacks (passive tree)', value: drone });
   }
   if (unit.auto.name === 'AutoThunderBolts') {
     const amods = unit.auto.Modifiers || {};
@@ -793,17 +864,43 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     const bn = skillCount(unit, 'AutoThunderBolts', amods);
     let bcd = ctx.cooldown(unit, gear, false, 'AutoThunderBolts', amods);
     if (kind === 'asbuff' && (unit.active === 'QuickCharge' || unit.active === 'TNTFactory')) bcd /= 1 + v * up;
-    act += bn * bv * hit / bcd;
+    const bolts = bn * bv * hit / bcd;
+    act += bolts;
+    parts.push({ label: 'Auto Thunder Bolts', value: bolts, sub: [
+      { label: 'Bolts', value: bn, text: bn.toFixed(2) },
+      { label: 'Skill damage', value: bv, text: x2(bv) },
+      { label: 'Cooldown', value: bcd, text: bcd.toFixed(2) + ' s' },
+    ] });
+  }
+  // Death Worm II's Small Worm: a second worm attacking at the main worm's speed, each hit at `wv` times the damage
+  let worm = 0.0, wormHit = 0.0;
+  if (unit.passives.includes('SmallWorm')) {
+    const wv = applyMod(skillMax('SmallWorm'), (unit.passiveMods.SmallWorm ?? {}).Value) + tskill('SmallWorm', 2);
+    wormHit = wv * hit;
+    worm = wormHit * rate(0) * hits;
+    act += worm;
+    parts.push({ label: 'Small Worm (second worm, same attack speed)', value: worm, sub: [
+      { label: 'Damage per hit', value: wv, text: x2(wv) },
+      { label: 'Attacks per second', value: rate(0), text: rate(0).toFixed(2) },
+    ] });
   }
   let poison = 0.0;
   let pr = 0.0;
   const st = archer ? 0 : g('PoisonStack');
-  const direct = basic + act;
+  const direct = basic + act - worm;
   if (el === 'Poison' && ctx.telem(el, 'Poison') > 0) {
     const k = ctx.telem(el, 'PoisonDoT') + ctx.t('PoisonDamagePerBoost') * st;
     const r = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.t('PoisonInstantDamagePerBoost') * st + ctx.quickPoison));
     poison = k * (r * direct + (1 - r) * Math.min(direct, hit / POISON_DOT_TIME));
     pr = r;
+    if (worm) {
+      // the Small Worm's poison gets no Poison Power: base damage over time and base share dealt at once only
+      const k0 = ctx.telem(el, 'PoisonDoT');
+      const r0 = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.quickPoison));
+      const wp = k0 * (r0 * worm + (1 - r0) * Math.min(worm, wormHit / POISON_DOT_TIME));
+      if (wp) parts.push({ label: 'Small Worm poison (no Poison Power)', value: wp });
+      act += wp;
+    }
   }
   if (archer && ctx.weapon === 'PoisonBow') {
     const bow = ctx.treasure('ArcherPoisonDamage') * atk * (1 + inc + boss + fly) * more * blessed
@@ -817,10 +914,11 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
     }
   }
   act += poison;
+  if (poison) parts.push({ label: 'Poison damage (on basic and skill hits)', value: poison });
   if (out) {
     out.b = {
       orig, flat, exp, atk, inc, boss, fly, more, cc, cd, crit, resist: 1 + resist, hit, as_inc: asInc,
-      rate: rate(0), basic, active: act, cooldown: cdn, cooldownRaw: cdRaw, kind, arrows, hits, skillHits, blessed, soul, poison, state, fly_tree: flyTree,
+      rate: rate(0), basic, active: act, skillParts: parts, cooldown: cdn, cooldownRaw: cdRaw, kind, arrows, hits, skillHits, blessed, soul, poison, state, fly_tree: flyTree,
     };
   }
   return basic + act;
@@ -828,7 +926,7 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
 
 // ---------------------------------------------------------------- stat sources
 /** One contribution to a stat. For more damage, value is a factor (1.25 = ×1.25), except `add` entries. */
-export interface Source { label: string; value: number; add?: boolean; sub?: Source[] }
+export interface Source { label: string; value: number; add?: boolean; sub?: Source[]; text?: string }
 export interface StatSources { atk: Source[]; inc: Source[]; more: Source[]; cc: Source[]; cd: Source[]; as: Source[] }
 export type SourceNamer = (section: 'treasures' | 'skills' | 'stats' | 'passives', key: string) => string;
 export interface GearPart { label: string; gear: Gear }
@@ -875,6 +973,8 @@ export function statSources(unit: Unit, level: number, parts: GearPart[], target
   gear(src.inc, 'DamagePercent');
   if (ELEM_DMG_STAT[el ?? '']) gear(src.inc, ELEM_DMG_STAT[el!]);
   if (unit.commander) push(src.inc, 'Guild: leader damage', ctx.guildLeaderDamage);
+  if (unit.commander) push(src.inc, "Edward's Field Mastery (in team)", ctx.fieldMastery);
+  if (el && el === ctx.baseElement) push(src.inc, `Castle base: ${castleBaseName(ctx.baseKey!)} (max level)`, ctx.baseDamage);
   if (!archer) {
     pskill(src.inc, 'HeroDamage');
     if (unit.cls === 'AttackMage' && unit.passives.includes('ElementalFusion') && ctx.t('ElementalFusion') > 0) {
@@ -1021,6 +1121,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
       for (const sp of multisets(c.third, c.nSpecial)) {
         if (count(sp, 'MultipleShot') > (unit.weaponSlot === 'Bow' ? 2 : 1)) continue;
         if (count(ln, 'Cooldown') + count(sp, 'Cooldown') + count(sp, 'CooldownInt') > 2 * c.nSpecial) continue;
+        if (ONE_PER_ITEM.some((x) => count(ln, x) + count(sp, x) > N_ITEMS)) continue;
         const both = [...ln, ...sp];
         if (both.some((x) => count(both, x) > 2 * N_ITEMS)) continue;
         // lines and orb together: the orb changes which lines are best (crit chance cap, for one)
@@ -1073,6 +1174,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
   const linesOk = (ln: string[], sp: string[]) => {
     if (count(sp, 'MultipleShot') > (unit.weaponSlot === 'Bow' ? 2 : 1)) return false;
     if (count(ln, 'Cooldown') + count(sp, 'Cooldown') + count(sp, 'CooldownInt') > 2 * c.nSpecial) return false;
+    if (ONE_PER_ITEM.some((x) => count(ln, x) + count(sp, x) > N_ITEMS)) return false;
     const both = [...ln, ...sp];
     return !both.some((x) => count(both, x) > 2 * N_ITEMS);
   };

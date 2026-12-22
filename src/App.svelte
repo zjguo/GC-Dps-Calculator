@@ -5,10 +5,13 @@
   import { DEFAULTS, RESIST_HINTS } from './app/defaults';
   import UnitPicker from './components/UnitPicker.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
+  import PatchNotesDialog from './components/PatchNotesDialog.svelte';
+  import { APP_VERSION } from './app/patchNotes';
   import LoadoutsPanel from './components/LoadoutsPanel.svelte';
   import ResultsPanel from './components/ResultsPanel.svelte';
 
   let settings: SettingsDialog | undefined = $state();
+  let notes: PatchNotesDialog | undefined = $state();
   onMount(() => app.start());
 
   const targetLabel = $derived(
@@ -62,10 +65,12 @@
 </main>
 
 <footer class="muted small">
-  Unofficial fan tool. Not affiliated with Raongames. Data: Grow Castle {DATA_VERSION}.
+  <span>Unofficial fan tool. Not affiliated with Raongames. Data: Grow Castle {DATA_VERSION}.</span>
+  <button class="version ghost small" onclick={() => notes?.open()} title="Patch notes">v{APP_VERSION}</button>
 </footer>
 
 <SettingsDialog bind:this={settings} />
+<PatchNotesDialog bind:this={notes} />
 
 <style>
   header { padding: 0.8rem 1rem 0.4rem; max-width: 1400px; margin: 0 auto; }
@@ -87,7 +92,10 @@
     max-width: 1400px; margin: 0 auto; padding: 0.6rem 1rem;
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start;
   }
-  footer { text-align: center; padding: 1rem; }
+  footer { text-align: center; padding: 1rem 5.5rem; position: relative; }
+  .version { position: absolute; right: 1rem; bottom: 0.8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0.2rem 0.55rem; }
+  .version:hover { color: var(--text); }
+  @media (max-width: 600px) { footer { padding: 1rem 1rem 2.8rem; } }
   @media (max-width: 900px) {
     main { grid-template-columns: minmax(0, 1fr); }
     .settings { margin-left: 0; }

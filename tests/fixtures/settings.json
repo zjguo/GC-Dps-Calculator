@@ -8,11 +8,6 @@
   "expHero": 0,
   "expTower": 0,
   "expArcher": 0,
-  "treasures": {
-   "PowerGlove": 11,
-   "GoldenHeart": 11,
-   "GoldBar": 11
-  },
   "playerSkillLevels": {},
   "cde": 26,
   "guildLevel": 20,
@@ -26,7 +21,10 @@
   "darkSkeleton": true,
   "teamArcherTrio": 0.0,
   "archerCount": 1,
-  "costumeLevel": 6
+  "costumeLevel": 6,
+  "treasuresOn": {},
+  "edwardFieldMastery": false,
+  "castleBase": null
  },
  {
   "resist": 0.5,
@@ -37,11 +35,6 @@
   "expHero": 300,
   "expTower": 200,
   "expArcher": 2000,
-  "treasures": {
-   "PowerGlove": 8,
-   "GoldenHeart": 9,
-   "GoldBar": 10
-  },
   "playerSkillLevels": {
    "Damage": 30,
    "CritChance": 20
@@ -58,7 +51,10 @@
   "darkSkeleton": false,
   "teamArcherTrio": 2.0,
   "archerCount": 1,
-  "costumeLevel": 3
+  "costumeLevel": 3,
+  "treasuresOn": {},
+  "edwardFieldMastery": false,
+  "castleBase": "BasePoisonCastle"
  },
  {
   "resist": 0.0,
@@ -69,11 +65,6 @@
   "expHero": 310,
   "expTower": 0,
   "expArcher": 2266,
-  "treasures": {
-   "PowerGlove": 11,
-   "GoldenHeart": 11,
-   "GoldBar": 11
-  },
   "playerSkillLevels": {},
   "cde": 26,
   "guildLevel": 20,
@@ -87,6 +78,11 @@
   "darkSkeleton": true,
   "teamArcherTrio": 0.0,
   "archerCount": 1,
-  "costumeLevel": 6
+  "costumeLevel": 6,
+  "treasuresOn": {
+   "MechanicQuiver": false
+  },
+  "edwardFieldMastery": true,
+  "castleBase": "BaseFireCastle"
  }
 ]

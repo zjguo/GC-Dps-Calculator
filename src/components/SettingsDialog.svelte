@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { PSKILLS } from '../model/data';
-  import { Ctx, type Settings } from '../model/model';
+  import { ACCOUNT_TREASURES, CASTLE_BASES, Ctx, castleBaseName, type Settings } from '../model/model';
+  import { PSKILLS, UNITS } from '../model/data';
   import { DEFAULTS } from '../app/defaults';
-  import { skillName } from '../app/names';
+  import { skillName, treasureName } from '../app/names';
   import { app } from '../app/state.svelte';
 
   let dialog: HTMLDialogElement | undefined = $state();
@@ -14,13 +14,15 @@
   const SKILLS = ['Damage', 'HeroDamage', 'CritChance', 'CritDamage', 'WindArrow',
     'FireMastery', 'IceMastery', 'LightningMastery', 'PoisonMastery', 'PhysicalMastery'];
   const defCtx = new Ctx(DEFAULTS);
+  const defCtxBase = (k: string) => new Ctx({ ...DEFAULTS, castleBase: k }).baseDamage;
   const defaultSkill = (k: string) => Math.round((defCtx.pskill[k] ?? 0) / PSKILLS[k].LevelPerValue);
 
   const GROUPS: Record<string, (keyof Settings)[]> = {
-    account: ['expHero', 'expTower', 'expArcher', 'treasures', 'playerSkillLevels', 'cde', 'guildLevel',
+    account: ['expHero', 'expTower', 'expArcher', 'treasuresOn', 'playerSkillLevels', 'cde', 'guildLevel',
       'uniGuild', 'coloniesComplete', 'springWater', 'treeBridges'],
-    team: ['pwCooldown', 'sharedSand', 'saraQuickPoison', 'darkSkeleton', 'teamArcherTrio'],
+    team: ['pwCooldown', 'sharedSand', 'saraQuickPoison', 'darkSkeleton', 'edwardFieldMastery', 'teamArcherTrio'],
     archer: ['archerCount', 'costumeLevel'],
+    castle: ['castleBase'],
   };
   function reset(group: string) {
     for (const k of GROUPS[group]) (app.s.settings as unknown as Record<string, unknown>)[k] = structuredClone(DEFAULTS[k]);
@@ -58,12 +60,12 @@
         <label for="ea">Archer damage</label>
         <input id="ea" type="number" min="0" value={s.expArcher} onchange={(e) => (app.s.settings.expArcher = num(e, 0, 0))} />
       </div>
-      <h3>Treasure levels</h3>
-      <div class="grid">
-        {#each [['PowerGlove', 'Power Glove'], ['GoldenHeart', 'Golden Heart'], ['GoldBar', 'Gold Bar']] as [k, label]}
-          <label for={'t' + k}>{label}</label>
-          <input id={'t' + k} type="number" min="0" max="11" value={s.treasures[k]}
-            onchange={(e) => (app.s.settings.treasures = { ...app.s.settings.treasures, [k]: num(e, 11, 0, 11) })} />
+      <h3>Treasures <span class="muted small">(MAX LEVEL)</span></h3>
+      <div class="checks">
+        {#each ACCOUNT_TREASURES as k}
+          <label><input type="checkbox" checked={s.treasuresOn?.[k] !== false}
+            onchange={(e) => (app.s.settings.treasuresOn = { ...app.s.settings.treasuresOn, [k]: e.currentTarget.checked })} />
+            {treasureName(k)}</label>
         {/each}
       </div>
       <h3>Player skill levels <span class="muted small">(blank = max)</span></h3>
@@ -109,6 +111,21 @@
         <label><input type="checkbox" bind:checked={app.s.settings.sharedSand} /> Shared Sand</label>
         <label><input type="checkbox" bind:checked={app.s.settings.saraQuickPoison} /> Sara equipped as leader (Quick Poison)</label>
         <label><input type="checkbox" bind:checked={app.s.settings.darkSkeleton} /> Dark Skeleton III in team (archer bonus, Pointed Bone, +5% hero crit chance)</label>
+        <label><input type="checkbox" bind:checked={app.s.settings.edwardFieldMastery} /> Edward in team (Field Mastery, +10% damage for leaders)</label>
+      </div>
+    </details>
+
+    <details>
+      <summary>Castle <button class="reset ghost small" onclick={(e) => { e.preventDefault(); reset('castle'); }}>Reset</button></summary>
+      <div class="grid">
+        <label for="cb">Castle base <span class="muted small">(max level)</span></label>
+        <select id="cb" value={s.castleBase ?? ''}
+          onchange={(e) => (app.s.settings.castleBase = e.currentTarget.value || null)}>
+          <option value="">None</option>
+          {#each CASTLE_BASES as k}
+            <option value={k}>{castleBaseName(k)} (+{(defCtxBase(k) * 100).toFixed(2)}% {UNITS[k].Element === 'Ice' ? 'Cold' : UNITS[k].Element} damage)</option>
+          {/each}
+        </select>
       </div>
     </details>
 
@@ -149,5 +166,5 @@
   .unit { display: flex; align-items: center; gap: 0.3rem; }
   .checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.7rem; }
   .checks.col { flex-direction: column; align-items: flex-start; }
-  .checks label { display: flex; align-items: center; gap: 0.4rem; }
+  .checks label { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
 </style>

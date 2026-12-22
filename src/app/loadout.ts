@@ -1,7 +1,7 @@
 // Loadouts as the player enters them, and their conversion to the model's gear totals.
 import { ITEMS, ITEMSTATS, ORBS } from '../model/data';
 import {
-  addOrb, candidates, lineRange, orbVal, runeRange, runeVal, statLine, townArcher, Unit,
+  addOrb, candidates, lineRange, ONE_PER_ITEM, orbVal, runeRange, runeVal, statLine, townArcher, Unit,
   type Candidates, type Gear, type GearPart, type Rolls, type Selection,
 } from '../model/model';
 import { orbName } from './names';
@@ -67,6 +67,19 @@ export function rowStats(c: Candidates, shape: Shape, row: number): string[] {
   return row === shape.redRow ? c.third : c.normal;
 }
 
+/** The same choice, less any one-per-item stat another row of this item already holds. */
+export function rowOptions(c: Candidates, shape: Shape, row: number, lines: readonly LineEntry[]): string[] {
+  const taken = lines.slice(0, shape.lines).filter((e, r) => r !== row && ONE_PER_ITEM.includes(e.stat)).map((e) => e.stat);
+  const own = duplicateLine(shape, row, lines) ? null : lines[row]?.stat; // the first holder keeps its stat
+  return rowStats(c, shape, row).filter((s) => s === own || !taken.includes(s));
+}
+
+/** True when an earlier row of the item already holds this one-per-item stat (so this row doesn't count). */
+export function duplicateLine(shape: Shape, row: number, lines: readonly LineEntry[]): boolean {
+  const st = lines[row]?.stat;
+  return !!st && ONE_PER_ITEM.includes(st) && lines.slice(0, Math.min(row, shape.lines)).some((e) => e.stat === st);
+}
+
 // ---------------------------------------------------------------- display units
 export type ValueUnit = 'pct' | 'sec' | 'int';
 export function statUnit(stat: string): ValueUnit {
@@ -102,9 +115,10 @@ export function orbRangeDisplay(orb: string): [number, number] {
 // ---------------------------------------------------------------- validation
 export type Mark = 'ok' | 'invalid' | 'range';
 
-export function markLine(c: Candidates, shape: Shape, row: number, e: LineEntry): Mark {
+export function markLine(c: Candidates, shape: Shape, row: number, e: LineEntry, lines?: readonly LineEntry[]): Mark {
   if (!e.stat) return 'ok';
   if (!rowStats(c, shape, row).includes(e.stat)) return 'invalid';
+  if (lines && duplicateLine(shape, row, lines)) return 'invalid';
   if (e.value === null) return 'ok';
   const [a, b] = lineRangeDisplay(e.stat);
   return e.value < a - 1e-9 || e.value > b + 1e-9 ? 'range' : 'ok';
@@ -134,7 +148,7 @@ export function gearPartsOf(l: Loadout, c: Candidates, unit?: Unit): GearPart[] 
     const lines: Gear = {};
     const runes: Gear = {};
     item.lines.slice(0, shape.lines).forEach((e, row) => {
-      if (e.stat && e.value !== null && markLine(c, shape, row, e) !== 'invalid') {
+      if (e.stat && e.value !== null && markLine(c, shape, row, e, item.lines) !== 'invalid') {
         lines[e.stat] = (lines[e.stat] ?? 0) + toModel(statUnit(e.stat), e.value);
       }
     });
@@ -190,7 +204,7 @@ export function rollsOf(l: Loadout, c: Candidates, fallback: Rolls): Rolls {
   const pos = { line: [] as number[], rune: [] as number[], orb: [] as number[] };
   for (const it of l.items) {
     it.lines.slice(0, shape.lines).forEach((e, row) => {
-      if (!e.stat || e.value === null || markLine(c, shape, row, e) === 'invalid') return;
+      if (!e.stat || e.value === null || markLine(c, shape, row, e, it.lines) === 'invalid') return;
       const [a, b] = lineRange(e.stat);
       if (b > a) pos.line.push(clamp01((toModel(statUnit(e.stat), e.value) - a) / (b - a)));
     });
@@ -220,7 +234,9 @@ export function selectionToLoadout(sel: Selection, c: Candidates, rolls: Rolls, 
   const perItem: string[][] = [[], []];
   sel.lines.forEach((st, k) => perItem[k % 2].push(st));
   if (shape.redRow !== null) {
-    for (const st of sel.specials) {
+    // one-per-item stats first, so they can still go to the item that lacks one
+    const specials = [...sel.specials].sort((x, y) => +ONE_PER_ITEM.includes(y) - +ONE_PER_ITEM.includes(x));
+    for (const st of specials) {
       const n0 = count(perItem[0], st), n1 = count(perItem[1], st);
       const i = perItem[0].length > shape.lines - 1 ? 1 : perItem[1].length > shape.lines - 1 ? 0 : n0 <= n1 ? 0 : 1;
       perItem[i].push(st);

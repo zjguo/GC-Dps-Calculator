@@ -15,7 +15,7 @@ Unofficial fan tool. Not affiliated with Raongames. Game data: Grow Castle 1.51.
    - **Auto**: the first complete loadout's roll quality (every line, rune and orb filled), else max rolls
    - **Max rolls**: every line, rune and orb at the top of its roll range
    - a named loadout
-5. **⚙ Settings** holds account levels (EXP, treasures, player skills, guild, colonies, passive tree) and team (Pure Wizard, Shared Sand, Sara, Dark Skeleton, Archer Trio). Most players never need to open it.
+5. **⚙ Settings** holds account levels (EXP, treasures, player skills, guild, colonies, passive tree), team (Pure Wizard, Shared Sand, Sara, Dark Skeleton, Edward, Archer Trio) and castle base. Most players never need to open it.
 
 Values are typed as the game shows them (`18.4` for 18.4 %, `1.84` for a −1.84 s cooldown line). A red outline means the unit can't use that line, rune or orb (it is not counted); amber means the value is outside the usual roll range (it is still counted). Everything is saved in your browser.
 
@@ -23,10 +23,11 @@ Values are typed as the game shows them (`18.4` for 18.4 %, `1.84` for a −1.84
 
 ```
 npm install
-npm run dev      # local server
-npm test         # model tests
-npm run check    # type check
-npm run build    # static site in dist/
+npm run dev        # local server
+npm test           # model tests (every third optimizer case)
+npm run test:full  # every optimizer case (slower)
+npm run check      # type check
+npm run build      # static site in dist/
 ```
 
 Pushing to `main` runs the tests and publishes `dist/` to GitHub Pages (`.github/workflows/pages.yml`). In the repository settings, set **Pages → Source** to **GitHub Actions** once.
@@ -48,4 +49,4 @@ Pushing to `main` runs the tests and publishes `dist/` to GitHub Pages (`.github
 
 ### Updating the model
 
-Change `src/model/model.ts`. `npm test` compares it with `tests/fixtures/` (924 DPS cases, 231 optimizer runs over 70 units and three settings sets). When a change is meant to alter results, update the expected values in `tests/fixtures/` in the same commit.
+Change `src/model/model.ts`. `npm test` compares it with `tests/fixtures/` (924 DPS cases, and every third of the 231 optimizer runs, over 70 units and three settings sets); `npm run test:full` checks all 231 optimizer runs. When a change is meant to alter results, update the expected values in `tests/fixtures/` in the same commit.
