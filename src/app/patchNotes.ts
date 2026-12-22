@@ -3,6 +3,15 @@ export interface Release { version: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.3.0',
+    notes: [
+      'Added multi-target dps row to results for relevant units',
+      'Added Thor as settable leader and Unit',
+      'Added chain lightning to items',
+      'Added model for how chain lightning works.',
+    ],
+  },
+  {
     version: '1.2.1',
     notes: [
       "Lightning Arrow fixed: each arrow hits its own target normally and also deals 480% to 2 other nearby enemies (580% against flying). Before, the 480% wrongly went to the main target.",

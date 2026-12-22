@@ -108,6 +108,24 @@ describe('skill DPS parts', () => {
     expect(bad.slice(0, 10)).toEqual([]);
   });
 
+  it('multi-target damage is part of Skill DPS, and only chains and bolts have it', { timeout: 60000 }, () => {
+    const bad: string[] = [];
+    const seen = new Set<string>();
+    for (const c of dpsCases) {
+      const ctx = ctxs[c.variant];
+      const u = unitFor(c, ctx);
+      const out: { b?: Breakdown } = {};
+      dps(u, c.level, c.gear, c.target as Target, ctx, out);
+      if (!out.b) continue;
+      const { multi, active } = out.b;
+      const chains = u.active === 'LightningArrow' || u.auto.name === 'AutoThunderBolts' || (u.weapon === 'Lightning' && u.passives.includes('ChainLightning'));
+      if (multi < 0 || multi > active * (1 + 1e-9) || (!chains && multi !== 0)) bad.push(`${c.unit} ${c.target}: ${multi} of ${active}`);
+      if (multi > 0) seen.add(c.unit);
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
+    expect(seen.size).toBeGreaterThan(0);
+  });
+
   it('area skill damage raises area skills only', () => {
     const ctx = ctxs[0];
     ctx.weapon = 'FlameBow';

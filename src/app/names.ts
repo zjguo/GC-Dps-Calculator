@@ -29,7 +29,7 @@ export const HIDDEN_UNITS = new Set([
   'IceWindy', 'FireWindy', 'FlameOgre', 'GiantOgre', 'GoblinRedII', 'GoblinDr', 'HalfElfII', 'RogueIII', 'DarkRogueII',
   'VenomVoodoo', 'StingVoodooII', 'StunZeus2', 'Sniper', 'TrapAssassin', 'WhiteElf',
   'PoseidonAII', 'PoseidonBII', 'RocketManII',
-  'Thor', 'DarkLightningSorcerer', 'IgnisIIIA', 'IgnisIIIB', 'TinkerIIIA', 'TinkerIIIB', 'DarkSorceressIII',
+  'DarkLightningSorcerer', 'IgnisIIIA', 'IgnisIIIB', 'TinkerIIIA', 'TinkerIIIB', 'DarkSorceressIII',
   // active or auto skill with no damage modelled
   'DarkIceWizard', 'DarkIceSorcerer', 'ThornWormII',
 ]);

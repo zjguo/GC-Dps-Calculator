@@ -26,7 +26,8 @@
   "castleBase": null,
   "darkSkeletonCooldown": 5,
   "stoneCooldown": 0,
-  "solarFireCritChance": false
+  "solarFireCritChance": false,
+  "thorChainMastery": false
  },
  {
   "resist": 0.5,
@@ -58,7 +59,8 @@
   "castleBase": "BasePoisonCastle",
   "darkSkeletonCooldown": 0,
   "stoneCooldown": 20,
-  "solarFireCritChance": false
+  "solarFireCritChance": false,
+  "thorChainMastery": false
  },
  {
   "resist": 0.0,
@@ -89,6 +91,7 @@
   "castleBase": "BaseFireCastle",
   "darkSkeletonCooldown": 5,
   "stoneCooldown": 0,
-  "solarFireCritChance": true
+  "solarFireCritChance": true,
+  "thorChainMastery": true
  }
 ]

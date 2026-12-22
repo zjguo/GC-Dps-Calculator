@@ -69,6 +69,10 @@
     return ctx.hourglassApplies(unitFor(app.s.unit)) ? ctx.pwCooldown : null;
   });
 
+  /** DPS on the main target only: the column's DPS minus damage to other enemies. */
+  const single = (c: { dps: number | null; stats: Breakdown | null }) => (c.dps ?? 0) - (c.stats ? c.stats.multi * app.squad : 0);
+  /** Multi-Target DPS is shown only when some column deals damage to other enemies. */
+  const anyMulti = $derived(cols.some((c) => c.stats && c.stats.multi > 0));
   const count = (x: number | null) => (x === null ? '—' : x.toFixed(2));
   const activeSkill = $derived(unitFor(app.s.unit).active);
 
@@ -117,13 +121,33 @@
       </thead>
       <tbody>
         <tr class="main">
-          <th scope="row">DPS</th>
+          <th scope="row">Single Target DPS<button type="button" class="tip ghost" aria-label="What Single Target DPS counts">?
+            <span class="tiptext prose">
+              Damage per second to the one enemy being attacked. Damage that only lands on other enemies, like
+              Lightning Arrow's chains, chain lightning jumps and Auto Thunder Bolts, isn't counted here.
+              Against a boss, which is fought alone, only this counts, and the Optimal search uses it.
+            </span></button></th>
+          {#each cols as c (c.id)}
+            <td class={["num", { best: c.id === best }]} title={c.dps !== null ? Math.round(single(c)).toLocaleString() : ''}>
+              {c.dps !== null ? fmt(single(c)) : c.note || '—'}
+            </td>
+          {/each}
+        </tr>
+        {#if anyMulti}
+        <tr class="main">
+          <th scope="row">Multi-Target DPS<button type="button" class="tip ghost" aria-label="What Multi-Target DPS counts">?
+            <span class="tiptext prose">
+              Single Target DPS plus the damage that lands on other enemies, like Lightning Arrow's chains, chain
+              lightning jumps and Auto Thunder Bolts. On ground and flying
+              waves, % of Optimal and the Optimal search use this value.
+            </span></button></th>
           {#each cols as c (c.id)}
             <td class={["num", { best: c.id === best }]} title={c.dps !== null ? Math.round(c.dps).toLocaleString() : ''}>
               {c.dps !== null ? fmt(c.dps) : c.note || '—'}
             </td>
           {/each}
         </tr>
+        {/if}
         <tr>
           <th scope="row">% of Optimal</th>
           {#each cols as c (c.id)}

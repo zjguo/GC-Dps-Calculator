@@ -63,6 +63,7 @@ export interface Settings {
   castleBase: string | null; // a castle base unit key, e.g. BasePoisonCastle; null = none
   edwardFieldMastery: boolean; // Edward in team: Field Mastery, +10% damage for leaders (field units)
   solarFireCritChance: boolean; // Solar in team: +15% crit chance for Fire units
+  thorChainMastery: boolean; // Thor in team: +2 chain targets for chain lightning units
   teamArcherTrio: number;
   archerCount: number;
   costumeLevel: number;
@@ -87,7 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   treasuresOn: {},
   playerSkillLevels: {}, cde: 26, guildLevel: 20, uniGuild: true, coloniesComplete: true,
   springWater: true, treeBridges: false, pwCooldown: null, sharedSand: true,
-  saraQuickPoison: true, darkSkeletonCooldown: 5, stoneCooldown: 0, edwardFieldMastery: false, solarFireCritChance: false, castleBase: null, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
+  saraQuickPoison: true, darkSkeletonCooldown: 5, stoneCooldown: 0, edwardFieldMastery: false, solarFireCritChance: false, thorChainMastery: false, castleBase: null, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -392,6 +393,7 @@ export class Ctx {
   heavyStone = 0;
   fieldMastery: number;
   solarFireCc: number;
+  thorChains: number; // Thor's Chain Lightning Mastery from the team: extra chain targets
   baseElement: string | null = null;
   baseKey: string | null = null;
   baseDamage = 0;
@@ -451,6 +453,7 @@ export class Ctx {
     this.fieldMastery = s.edwardFieldMastery ? skillMax('FieldMastery') : 0.0;
     // Solar's leader aura adds to the crit chance of every Fire unit
     this.solarFireCc = s.solarFireCritChance ? skillMax('FireCritChance') : 0.0;
+    this.thorChains = s.thorChainMastery ? skillMax('ChainLightningMastery') : 0;
     const base = s.castleBase && CASTLE_BASES.includes(s.castleBase) ? UNITS[s.castleBase] : null;
     if (base) {
       this.baseElement = base.Element;
@@ -588,6 +591,16 @@ export function isAreaNuke(unit: Unit): boolean {
   return unit.activeKind() === 'nuke' && SKILLS[unit.active ?? '']?.AttackType === 'Area';
 }
 
+/** A unit whose basic attack is chain lightning: the Chain red line adds chain targets. */
+export function hasChainLightning(unit: Unit): boolean {
+  return unit.weapon === 'Lightning' && unit.passives.includes('ChainLightning');
+}
+
+/** Most Chain red lines a unit can wear: one on the accessory, and one on a staff, hammer or bow weapon. */
+function maxChainLines(unit: Unit): number {
+  return ['Staff', 'Hammer', 'Bow'].includes(unit.weaponSlot ?? '') ? 2 : 1;
+}
+
 export function candidates(unit: Unit): Candidates {
   const normal = ['DamagePercent', 'AttackSpeed', 'CritChance', 'CritDamage'];
   if (unit.element && unit.element in ELEM_DMG_STAT) normal.push(ELEM_DMG_STAT[unit.element]);
@@ -595,7 +608,8 @@ export function candidates(unit: Unit): Candidates {
   if (hasCdActive) normal.push('Cooldown');
   const red = ['BossDamage', 'AirDamage', ...(hasCdActive ? ['CooldownInt'] : []),
     ...(unit.bow && unit.cls === 'Archer' ? ['MultipleShot'] : []),
-    ...(isAreaNuke(unit) ? ['AreaSkillDamage'] : [])];
+    ...(isAreaNuke(unit) ? ['AreaSkillDamage'] : []),
+    ...(hasChainLightning(unit) ? ['Chain'] : [])];
   const third = [...normal, ...red];
   const runes = ['DamageRune', 'DamageFlatRune', 'AttackSpeedRune', 'CritDamageRune', 'BossDamageRune'];
   if (unit.element && unit.element in ELEM_RUNE) runes.push(ELEM_RUNE[unit.element]);
@@ -643,6 +657,8 @@ export interface Breakdown {
   cc: number; cd: number; crit: number; resist: number; hit: number; as_inc: number; rate: number;
   basic: number; active: number; cooldown: number | null; cooldownRaw: number | null; kind: string | undefined; arrows: number;
   hits: number; skillHits: number | null;
+  /** Part of active (Skill DPS) dealt to enemies other than the main target: Lightning Arrow chains, Auto Thunder Bolts. */
+  multi: number;
   blessed: number; soul: number; poison: number; state: number; fly_tree: number;
   /** Poison units only (else null): share of poison damage dealt at once, and the damage-over-time bonus on each hit. */
   poisonInstant: number | null; poisonDot: number | null;
@@ -827,15 +843,35 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
   }
   if (unit.weapon === 'Rock') arrows = arrowsStrafe = 1 + Math.trunc(ctx.t('ExtraRock'));
   let hits = arrows, hitsStrafe = arrowsStrafe;
+  // a boss is fought alone: damage that only lands on other enemies counts on ground and flying waves only
+  const crowd = !BOSS_TARGETS.includes(target);
+  let chainOthers = 0, chainV = 0; // chain lightning: hits per attack that jump to other enemies, and their damage
+  let chainSelf = 0, chainSelfHits = 0; // chain lightning: extra damage (in hits) and extra hits on the main target
   if (unit.passives.includes('ThunderHammer') && ctx.t('MultiStrikeZeus') > 0) {
     hits = hitsStrafe = skillCount(unit, 'ThunderHammer', unit.passiveMods.ThunderHammer);
     arrows = arrowsStrafe = hits * skillMax('ThunderHammer');
   }
   if (unit.weapon === 'Lightning' && unit.passives.includes('ChainLightning')) {
-    const chains = skillCount(unit, 'ChainLightning', unit.passiveMods.ChainLightning) + ctx.t('ExtraChainLightning');
-    hits = hitsStrafe = ctx.t('ChainLightningMultiHitChance') >= 1 ? Math.min(chains, 3) : 1;
+    // Thor's Chain Lightning Mastery (a leader aura) adds chain targets to every chain lightning, his own included
+    // (Thor always has his own; the team setting gives it to everyone else)
+    const mastery = unit.passives.includes('ChainLightningMastery') ? skillMax('ChainLightningMastery') : ctx.thorChains;
+    const chains = skillCount(unit, 'ChainLightning', unit.passiveMods.ChainLightning) + ctx.t('ExtraChainLightning') + mastery
+      + Math.trunc(g('Chain') + 1e-9);
+    // one bolt can hit the same enemy up to 1 time, 3 with the tree's double-hit nodes, and once more if it's a boss
+    const maxHits = 1 + (ctx.t('ChainLightningMultiHitChance') >= 1 ? 2 : 0)
+      + (BOSS_TARGETS.includes(target) && ctx.t('ChainLightningMultiHitBossChance') >= 1 ? 1 : 0);
+    hits = hitsStrafe = Math.min(chains, maxHits);
     const v = applyMod(skillMax('ChainLightning'), unit.passiveMods.ChainLightning.Value) + tskill('ChainLightning', 2);
-    arrows = arrowsStrafe = hits * v;
+    // each jump adds the tree's per-chain damage: jump k (from 0) deals v + k * perJump
+    const perJump = ctx.t('ChainLightningDamagePerChain');
+    const sumHits = (n: number) => n * v + perJump * n * (n - 1) / 2; // damage of the first n jumps, in hits
+    // Basic DPS is the first hit; the main target's further hits show as Chain lightning (single) in Skill DPS
+    arrows = arrowsStrafe = v;
+    chainSelfHits = hits - 1;
+    chainSelf = sumHits(hits) - v;
+    // each jump is one hit and uses up one chain; the ones the main target can't take land on other enemies
+    chainOthers = crowd ? Math.max(0, chains - hits) : 0;
+    chainV = chainOthers ? (sumHits(hits + chainOthers) - sumHits(hits)) / chainOthers : 0;
   }
   if (unit.passives.includes('BombArrow')) {
     const bomb = applyMod(skillMax('BombArrow'), unit.passiveMods.BombArrow.Value) + tskill('BombArrow', 2);
@@ -857,6 +893,7 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
   let cdRaw: number | null = null;
   let v = 0, up = 0;
   let skillHits: number | null = null;
+  let multi = 0.0; // damage to other enemies (part of act)
   const parts: Source[] = [];
   // the Skill DPS breakdown is only built when asked for (the optimizer calls dps() very often)
   const addPart = out ? (f: () => Source) => { parts.push(f()); } : (_f: () => Source) => {};
@@ -911,8 +948,9 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
       // v times a hit to `others` other nearby enemies (the tree's air bonus adds to v against flying)
       let mult = v;
       if (activeName === 'LightningArrow' && FLY_TARGETS.includes(target)) mult += ctx.t('LightningArrowAirDamage');
-      const others = skillCount(unit, activeName, unit.mods);
+      const others = crowd ? skillCount(unit, activeName, unit.mods) : 0;
       act = basic * mult * others * up;
+      multi += act;
       skillHits = hits * (1 + others);
       addPart(() => ({ label: `Damage to other enemies from ${sk(activeName)}`, value: act, sub: [
         { label: 'Basic DPS', value: basic, text: basic.toLocaleString('en-US', { maximumFractionDigits: 0 }) },
@@ -921,6 +959,27 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
         { label: 'Uptime', value: up, text: pc(up) },
       ] }));
     }
+  }
+  const chainRate = rate(0) + (kind === 'asbuff' ? (rate(v) - rate(0)) * up : 0);
+  if (chainOthers > 0) {
+    const extra = chainRate - rate(0);
+    const chainDps = hit * chainV * chainOthers * (rate(0) + extra);
+    act += chainDps;
+    multi += chainDps;
+    addPart(() => ({ label: 'Chain lightning (other enemies)', value: chainDps, sub: [
+      { label: 'Other enemies per attack', value: chainOthers, text: chainOthers.toFixed(2) },
+      { label: 'Damage per jump (average)', value: chainV, text: x2(chainV) },
+      { label: 'Attacks per second', value: rate(0) + extra, text: (rate(0) + extra).toFixed(2) },
+    ] }));
+  }
+  if (chainSelf > 0) {
+    const selfDps = hit * chainSelf * chainRate;
+    act += selfDps;
+    addPart(() => ({ label: 'Chain lightning (single)', value: selfDps, sub: [
+      { label: 'Extra hits on the main target', value: chainSelfHits, text: chainSelfHits.toFixed(2) },
+      { label: 'Damage per extra hit (average)', value: chainSelf / chainSelfHits, text: x2(chainSelf / chainSelfHits) },
+      { label: 'Attacks per second', value: chainRate, text: chainRate.toFixed(2) },
+    ] }));
   }
   let soul = 0.0;
   if (unit.passives.includes('SoulConsume') && unit.auto.name === 'HoneyTrap') {
@@ -939,7 +998,7 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
     act += drone;
     if (drone) addPart(() => ({ label: 'Drones summoned by attacks (passive tree)', value: drone }));
   }
-  if (unit.auto.name === 'AutoThunderBolts') {
+  if (unit.auto.name === 'AutoThunderBolts' && crowd) {
     const amods = unit.auto.Modifiers || {};
     const bv = applyMod(skillMax('AutoThunderBolts'), amods.Value) + tskill('AutoThunderBolts', 2);
     const bn = skillCount(unit, 'AutoThunderBolts', amods);
@@ -947,6 +1006,7 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
     if (kind === 'asbuff' && (unit.active === 'QuickCharge' || unit.active === 'TNTFactory')) bcd /= 1 + v * up;
     const bolts = bn * bv * hit / bcd;
     act += bolts;
+    multi += bolts;
     addPart(() => ({ label: 'Auto Thunder Bolts', value: bolts, sub: [
       { label: 'Bolts', value: bn, text: bn.toFixed(2) },
       { label: 'Skill damage', value: bv, text: x2(bv) },
@@ -996,12 +1056,14 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
       poison = bow * (r * n + (1 - r) * Math.min(n, 1 / POISON_DOT_TIME));
     }
   }
+  // poison on hits to other enemies counts as multi-target too (in proportion to the hits it comes from)
+  if (direct > 0) multi *= 1 + poison / direct;
   act += poison;
   if (poison) addPart(() => ({ label: 'Poison damage (on basic and skill hits)', value: poison }));
   if (out) {
     out.b = {
       orig, flat, exp, atk, inc, boss, fly, more, cc, cd, crit, resist: 1 + resist, hit, as_inc: asInc,
-      rate: rate(0), basic, active: act, skillParts: parts, cooldown: cdn, cooldownRaw: cdRaw, kind, arrows, hits, skillHits, blessed, soul, poison, state, fly_tree: flyTree,
+      rate: rate(0), basic, active: act, skillParts: parts, cooldown: cdn, cooldownRaw: cdRaw, kind, arrows, hits, skillHits, multi, blessed, soul, poison, state, fly_tree: flyTree,
       poisonInstant: poisonDot === null ? null : pr, poisonDot,
     };
   }
@@ -1217,6 +1279,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
     for (const ln of multisets(c.normal, c.nLines)) {
       for (const sp of multisets(c.third, c.nSpecial)) {
         if (count(sp, 'MultipleShot') > (unit.weaponSlot === 'Bow' ? 2 : 1)) continue;
+        if (count(sp, 'Chain') > maxChainLines(unit)) continue;
         if (count(ln, 'Cooldown') + count(sp, 'Cooldown') + count(sp, 'CooldownInt') > 2 * c.nSpecial) continue;
         if (!cooldownSplitOk(ln, sp)) continue;
         const both = [...ln, ...sp];
@@ -1270,6 +1333,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
   };
   const linesOk = (ln: string[], sp: string[]) => {
     if (count(sp, 'MultipleShot') > (unit.weaponSlot === 'Bow' ? 2 : 1)) return false;
+    if (count(sp, 'Chain') > maxChainLines(unit)) return false;
     if (count(ln, 'Cooldown') + count(sp, 'Cooldown') + count(sp, 'CooldownInt') > 2 * c.nSpecial) return false;
     if (!cooldownSplitOk(ln, sp)) return false;
     const both = [...ln, ...sp];

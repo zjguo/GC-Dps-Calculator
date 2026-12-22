@@ -87,6 +87,7 @@
   "BossDamage": "Boss Damage",
   "AirDamage": "Air Damage",
   "MultipleShot": "Multiple Shot",
+  "Chain": "Chain Lightning",
   "PoisonStack": "Poison Power",
   "SkillDuration": "Skill Duration"
  },
