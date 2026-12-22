@@ -1,7 +1,7 @@
 // Loadouts as the player enters them, and their conversion to the model's gear totals.
 import { ITEMS, ITEMSTATS, ORBS } from '../model/data';
 import {
-  addOrb, candidates, lineRange, ONE_PER_ITEM, orbVal, runeRange, runeVal, statLine, townArcher, Unit,
+  addOrb, candidates, itemCooldownOk, lineRange, orbVal, runeRange, runeVal, statLine, townArcher, Unit,
   type Candidates, type Gear, type GearPart, type Rolls, type Selection,
 } from '../model/model';
 import { orbName } from './names';
@@ -67,17 +67,17 @@ export function rowStats(c: Candidates, shape: Shape, row: number): string[] {
   return row === shape.redRow ? c.third : c.normal;
 }
 
-/** The same choice, less any one-per-item stat another row of this item already holds. */
+/** The same choice, less any stat that would put a Cooldown −s line and two Cooldown % lines on this item. */
 export function rowOptions(c: Candidates, shape: Shape, row: number, lines: readonly LineEntry[]): string[] {
-  const taken = lines.slice(0, shape.lines).filter((e, r) => r !== row && ONE_PER_ITEM.includes(e.stat)).map((e) => e.stat);
-  const own = duplicateLine(shape, row, lines) ? null : lines[row]?.stat; // the first holder keeps its stat
-  return rowStats(c, shape, row).filter((s) => s === own || !taken.includes(s));
+  const others = lines.slice(0, shape.lines).filter((_, r) => r !== row).map((e) => e.stat);
+  const own = lines[row]?.stat;
+  return rowStats(c, shape, row).filter((s) => s === own || itemCooldownOk([...others, s]));
 }
 
-/** True when an earlier row of the item already holds this one-per-item stat (so this row doesn't count). */
+/** True for a Cooldown −s line on an item that also holds two Cooldown % lines (so it doesn't count). */
 export function duplicateLine(shape: Shape, row: number, lines: readonly LineEntry[]): boolean {
-  const st = lines[row]?.stat;
-  return !!st && ONE_PER_ITEM.includes(st) && lines.slice(0, Math.min(row, shape.lines)).some((e) => e.stat === st);
+  if (row >= shape.lines || lines[row]?.stat !== 'CooldownInt') return false;
+  return !itemCooldownOk(lines.slice(0, shape.lines).map((e) => e.stat));
 }
 
 // ---------------------------------------------------------------- display units
@@ -234,12 +234,21 @@ export function selectionToLoadout(sel: Selection, c: Candidates, rolls: Rolls, 
   const perItem: string[][] = [[], []];
   sel.lines.forEach((st, k) => perItem[k % 2].push(st));
   if (shape.redRow !== null) {
-    // one-per-item stats first, so they can still go to the item that lacks one
-    const specials = [...sel.specials].sort((x, y) => +ONE_PER_ITEM.includes(y) - +ONE_PER_ITEM.includes(x));
-    for (const st of specials) {
+    for (const st of sel.specials) {
       const n0 = count(perItem[0], st), n1 = count(perItem[1], st);
       const i = perItem[0].length > shape.lines - 1 ? 1 : perItem[1].length > shape.lines - 1 ? 0 : n0 <= n1 ? 0 : 1;
       perItem[i].push(st);
+    }
+  }
+  // an item with a Cooldown −s line can't also hold two Cooldown % lines: trade one with the other item's normal line
+  for (let i = 0; i < perItem.length; i++) {
+    const j = 1 - i;
+    const normals = (k: number) => perItem[k].slice(0, shape.lines - (shape.redRow !== null ? 1 : 0));
+    while (!itemCooldownOk(perItem[i])) {
+      const a = normals(i).indexOf('Cooldown');
+      const b = normals(j).findIndex((x) => x !== 'Cooldown');
+      if (a < 0 || b < 0) break;
+      [perItem[i][a], perItem[j][b]] = [perItem[j][b], perItem[i][a]];
     }
   }
   l.items.forEach((it, i) => {

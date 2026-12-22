@@ -32,7 +32,7 @@
         const u = statUnit(e.stat || 'DamagePercent');
         return {
           kind: 'line', idx: row, options: rowOptions(c, shape, row, item.lines), red: c.red, mark: markLine(c, shape, row, e, item.lines), unit: u,
-          why: duplicateLine(shape, row, item.lines) ? `Only one ${statName(e.stat)} line per item — not counted` : undefined,
+          why: duplicateLine(shape, row, item.lines) ? `${statName('CooldownInt')} can't go with two ${statName('Cooldown')} lines on one item — not counted` : undefined,
           range: e.stat ? fmtRange(lineRangeDisplay(e.stat), u) : '',
           placeholder: row === shape.redRow ? 'Line or red line…' : 'Line…',
         };

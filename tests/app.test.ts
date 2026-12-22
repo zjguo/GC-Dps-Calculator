@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Ctx, DEFAULT_SETTINGS, dps, MAX_ROLLS, N_ITEMS, optimize, Unit, type Target } from '../src/model/model';
+import { Ctx, DEFAULT_SETTINGS, dps, itemCooldownOk, MAX_ROLLS, optimize, Unit, type Target } from '../src/model/model';
 import { DEFAULTS } from '../src/app/defaults';
 import {
   candidates, emptyLoadout, gearOf, markLine, missing, rollsOf, rowOptions, selectionToLoadout, shapeOf, unitFor,
@@ -79,27 +79,32 @@ describe('optimal orb exclusions', () => {
   });
 });
 
-describe('one Cooldown % line per item', () => {
-  it('the editor offers and counts only one per item, and Copy to new loadout keeps them apart', () => {
-    const u = unitFor('DarkFireSorcerer');
-    const c = candidates(u);
+describe('Cooldown % and Cooldown -s on one item', () => {
+  it('two Cooldown % lines are fine, but not with a Cooldown -s line', () => {
+    const c = candidates(unitFor('DarkFireSorcerer'));
     const shape = shapeOf(c);
-    const lines = [{ stat: 'Cooldown', value: 9 }, { stat: 'Cooldown', value: 9 }, { stat: '', value: null }];
-    expect(rowOptions(c, shape, 0, lines)).toContain('Cooldown');
-    expect(rowOptions(c, shape, 1, lines)).not.toContain('Cooldown');
-    expect(rowOptions(c, shape, 2, lines)).not.toContain('Cooldown');
-    expect(markLine(c, shape, 1, lines[1], lines)).toBe('invalid');
-    const l = selectionToLoadout({ lines: ['CritDamage', 'CritDamage', 'CritDamage', 'Cooldown'], specials: ['AreaSkillDamage', 'Cooldown'], runes: [], orb: null },
+    const two = [{ stat: 'Cooldown', value: 9 }, { stat: 'Cooldown', value: 9 }, { stat: '', value: null }];
+    expect(rowOptions(c, shape, 1, two)).toContain('Cooldown');
+    expect(rowOptions(c, shape, 2, two)).toContain('Cooldown');
+    expect(rowOptions(c, shape, 2, two)).not.toContain('CooldownInt');
+    const withFlat = [{ stat: 'Cooldown', value: 9 }, { stat: '', value: null }, { stat: 'CooldownInt', value: 2 }];
+    expect(rowOptions(c, shape, 1, withFlat)).not.toContain('Cooldown');
+    const bad = [{ stat: 'Cooldown', value: 9 }, { stat: 'Cooldown', value: 9 }, { stat: 'CooldownInt', value: 2 }];
+    expect(markLine(c, shape, 0, bad[0], bad)).toBe('ok');
+    expect(markLine(c, shape, 2, bad[2], bad)).toBe('invalid');
+    // Copy to new loadout keeps the Cooldown % lines away from the item with the Cooldown -s line
+    const l = selectionToLoadout({ lines: ['CritDamage', 'CritDamage', 'Cooldown', 'Cooldown'], specials: ['CooldownInt', 'Cooldown'], runes: [], orb: null },
       c, MAX_ROLLS, { weapon: '', taLayout: 'lines' }, 'x');
-    for (const it of l.items) expect(it.lines.filter((e) => e.stat === 'Cooldown').length).toBeLessThanOrEqual(1);
+    for (const it of l.items) expect(itemCooldownOk(it.lines.map((e) => e.stat))).toBe(true);
   });
 
-  it('the optimizer never picks more Cooldown % lines than items', { timeout: 120000 }, () => {
+  it('the optimizer never needs a Cooldown -s line next to two Cooldown % lines', { timeout: 120000 }, () => {
     const ctx = new Ctx(DEFAULTS);
     for (const k of ['DarkFireSorcerer', 'DarkLightningWizard', 'IceSorceressIII', 'MechanicRambo']) {
-      const r = optimize(new Unit(k), 50000, 'boss', ctx, MAX_ROLLS);
-      const n = [...r.sel.lines, ...r.sel.specials].filter((x) => x === 'Cooldown').length;
-      expect(n, k).toBeLessThanOrEqual(N_ITEMS);
+      const u = new Unit(k);
+      const r = optimize(u, 50000, 'boss', ctx, MAX_ROLLS);
+      const l = selectionToLoadout(r.sel, candidates(u), MAX_ROLLS, { weapon: '', taLayout: 'lines' }, 'x');
+      for (const it of l.items) expect(itemCooldownOk(it.lines.map((e) => e.stat)), k).toBe(true);
     }
   });
 });

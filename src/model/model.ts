@@ -19,8 +19,10 @@ const MIN_INTERVAL = 0.05;
 export const ITEM_LEVEL = 101;
 const HOURGLASS_TIME = 5 + 1;
 export const N_ITEMS = 2;
-/** Line stats an item can hold only once (across its normal and third lines). */
-export const ONE_PER_ITEM: readonly string[] = ['Cooldown'];
+/** An item can hold two Cooldown % lines, but not together with a Cooldown −s (CooldownInt) line. */
+export function itemCooldownOk(stats: readonly string[]): boolean {
+  return !(stats.includes('CooldownInt') && stats.filter((s) => s === 'Cooldown').length >= 2);
+}
 const POISON_DOT_TIME = 2.0;
 /** Every unit's crit damage before any bonus: a crit does 1 + crit damage times a normal hit. */
 export const BASE_CRIT_DAMAGE = 1.0;
@@ -1182,6 +1184,13 @@ export interface OptimizeResult { dps: number; sel: Selection }
 export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, rolls: Rolls,
   excludeOrbs: readonly string[] = []): OptimizeResult {
   const c = candidates(unit);
+  // the lines can be split over the items so that no item holds a Cooldown −s line with two Cooldown % lines:
+  // an item with a Cooldown −s line (in its third slot) takes at most one Cooldown % normal line
+  const perItemNormal = c.nLines / N_ITEMS;
+  const cooldownSplitOk = (ln: string[], sp: string[]) => {
+    const f = count(sp, 'CooldownInt');
+    return !f || count(ln, 'Cooldown') <= f + (N_ITEMS - f) * perItemNormal;
+  };
   const allowed = c.orbs.filter((o) => !excludeOrbs.includes(o));
   const orbs: (string | null)[] = allowed.length ? allowed : [null];
   let bestV = -1;
@@ -1194,7 +1203,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
       for (const sp of multisets(c.third, c.nSpecial)) {
         if (count(sp, 'MultipleShot') > (unit.weaponSlot === 'Bow' ? 2 : 1)) continue;
         if (count(ln, 'Cooldown') + count(sp, 'Cooldown') + count(sp, 'CooldownInt') > 2 * c.nSpecial) continue;
-        if (ONE_PER_ITEM.some((x) => count(ln, x) + count(sp, x) > N_ITEMS)) continue;
+        if (!cooldownSplitOk(ln, sp)) continue;
         const both = [...ln, ...sp];
         if (both.some((x) => count(both, x) > 2 * N_ITEMS)) continue;
         // lines and orb together: the orb changes which lines are best (crit chance cap, for one)
@@ -1247,7 +1256,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
   const linesOk = (ln: string[], sp: string[]) => {
     if (count(sp, 'MultipleShot') > (unit.weaponSlot === 'Bow' ? 2 : 1)) return false;
     if (count(ln, 'Cooldown') + count(sp, 'Cooldown') + count(sp, 'CooldownInt') > 2 * c.nSpecial) return false;
-    if (ONE_PER_ITEM.some((x) => count(ln, x) + count(sp, x) > N_ITEMS)) return false;
+    if (!cooldownSplitOk(ln, sp)) return false;
     const both = [...ln, ...sp];
     return !both.some((x) => count(both, x) > 2 * N_ITEMS);
   };
