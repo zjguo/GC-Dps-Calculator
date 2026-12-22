@@ -1,5 +1,5 @@
 // App state: what the player entered, saved in localStorage, plus everything derived from it.
-import { dps, MAX_ROLLS, statSources, type Breakdown, type Rolls, type Settings, type StatSources, type Target } from '../model/model';
+import { dps, MAX_ROLLS, statSources, usesAreaDps, type Breakdown, type Rolls, type Settings, type StatSources, type Target } from '../model/model';
 import { DEFAULT_BOSS, DEFAULT_FLYING, DEFAULT_LEVEL, DEFAULT_UNIT, DEFAULTS } from './defaults';
 import {
   candidates, cloneLoadout, emptyLoadout, gearOf, gearPartsOf, hasAnyLine, missing, rollsOf, selectionToLoadout, unitFor,
@@ -70,6 +70,8 @@ class AppState {
 
   target: Target = $derived(this.s.flying && this.s.boss ? 'bossflying' : this.s.flying ? 'flying' : this.s.boss ? 'boss' : 'ground');
   isArcher = $derived(this.s.unit === 'TownArcher');
+  /** The unit is judged by Area DPS: the Optimal search and % of Optimal use it instead of total DPS. */
+  byArea = $derived(usesAreaDps(unitFor(this.s.unit), this.target));
   squad = $derived(this.isArcher ? Math.max(1, this.s.settings.archerCount) : 1);
 
   results: LoadoutResult[] = $derived.by(() => {

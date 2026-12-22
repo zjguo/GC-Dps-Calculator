@@ -46,9 +46,13 @@
     },
   ]);
 
+  /** What columns are compared by: Area DPS for area units, else total DPS. */
+  const score = (c: Col) => (app.byArea ? (c.stats?.aoe ?? 0) * app.squad : c.dps ?? 0);
+  const optScore = $derived(score(cols[cols.length - 1]));
+
   const best = $derived.by(() => {
     let b: Col | null = null;
-    for (const c of cols) if (!c.optimal && c.dps !== null && (!b || c.dps > (b.dps ?? 0))) b = c;
+    for (const c of cols) if (!c.optimal && c.dps !== null && (!b || score(c) > score(b))) b = c;
     return b?.id ?? null;
   });
 
@@ -137,7 +141,7 @@
         <tr class="main">
           <th scope="row">Multi-Target DPS<button type="button" class="tip ghost" aria-label="What Multi-Target DPS counts">?
             <span class="tiptext prose">
-              Total DPS.
+              Single target + other targets.
             </span></button></th>
           {#each cols as c (c.id)}
             <td class={["num", { best: c.id === best }]} title={c.dps !== null ? Math.round(c.dps).toLocaleString() : ''}>
@@ -146,11 +150,44 @@
           {/each}
         </tr>
         {/if}
+        {#if app.byArea}
+        <tr class="main">
+          <th scope="row">Area DPS<button type="button" class="tip ghost" aria-label="What Area DPS counts">?
+            <span class="tiptext prose">
+              Based on monster density and area of the skill multiplied by the single target skill damage. You can change
+              monster density in the settings, but the default is based on a crude simulation of the wave.
+              <strong>DO NOT FOLLOW THESE NUMBERS FOR COMPARISON BETWEEN AOE HEROES, THERE ARE MANY SITUATIONS WHERE A LOWER
+              DPS AOE HERO CAN BE BETTER THAN A HIGHER DPS AOE HERO. DO YOUR OWN TESTING.</strong>
+            </span></button></th>
+          {#each cols as c (c.id)}
+            <td class={["num", { best: c.id === best }]}>
+              {#if c.dps !== null && c.stats}
+                <button type="button" class="tip ghost srcbtn" aria-label="Area DPS: how it's calculated">{fmt(c.stats.aoe * app.squad)}
+                  <span class="tiptext up right aoe">
+                    {#each c.stats.aoeParts as p}
+                      <span>{p.label}</span><span class="num">{fmt(p.dps * app.squad)}</span>
+                      <span class="subsrc">Single-target DPS</span><span class="num">{fmt(p.single * app.squad)}</span>
+                      {#if p.area !== null}
+                        <span class="subsrc">Monster density</span><span class="num">{Number(app.s.settings.monsterDensity.toFixed(3))}</span>
+                        <span class="subsrc">Skill area</span><span class="num">{p.area.toFixed(2)}</span>
+                        <span class="subsrc">1 + density × area</span><span class="num">×{p.factor.toFixed(2)}</span>
+                      {:else}
+                        <span class="subsrc">Monsters hit (no area, fixed number)</span><span class="num">×{p.factor.toFixed(2)}</span>
+                      {/if}
+                    {/each}
+                    <span class="total">Total</span><span class="num total">{fmt(c.stats.aoe * app.squad)}</span>
+                  </span>
+                </button>
+              {:else}{c.note || '—'}{/if}
+            </td>
+          {/each}
+        </tr>
+        {/if}
         <tr>
           <th scope="row">% of Optimal</th>
           {#each cols as c (c.id)}
             <td class={["num", { best: c.id === best }]}>
-              {c.dps !== null && app.optimal.result && app.optimalDps > 0 ? pct(c.dps / app.optimalDps) : '—'}
+              {c.dps !== null && app.optimal.result && optScore > 0 ? pct(score(c) / optScore) : '—'}
             </td>
           {/each}
         </tr>
@@ -226,6 +263,7 @@
   .tiptext.up { top: auto; bottom: 1.6rem; }
   .tiptext.right { left: auto; right: 0; white-space: normal; width: max-content; max-width: min(26rem, calc(100vw - 2.5rem)); }
   .tiptext.right .num { white-space: nowrap; }
+  .tiptext.aoe { font-weight: 400; }
   .subsrc { padding-left: 1rem; color: var(--muted); }
   .subsrc + .num { color: var(--muted); }
   .total { border-top: 1px solid var(--line); padding-top: 0.25rem; font-weight: 600; }

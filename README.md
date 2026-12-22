@@ -10,12 +10,12 @@ Unofficial fan tool. Not affiliated with Raongames. Game data: Grow Castle 1.51.
 
 1. Pick a **unit** (town archer, max-promotion heroes, towers and leaders; summoners are not modelled), its **level**, and the **target**: tick Flying and/or Boss (neither = ground), set its element resistance (ⓘ lists typical values) and tick the status effects it is kept under.
 2. Enter your gear in **Loadout 1**, or press **Fill from Optimal** and edit from there. **+** adds a loadout (copy of the current one), up to three.
-3. The **Results** panel shows each loadout's DPS and its share of the optimal DPS. **Show more** adds basic and skill DPS, the skill cooldown and its average with Pure Wizard's Hourglass, attack, increased and more damage, crit and attack speed.
+3. The **Results** panel shows each loadout's DPS and its share of the optimal DPS. Units with an area skill also get an **Area DPS** row against ground waves (hover it for the breakdown); their optimal gear and % of Optimal go by Area DPS. **Show more** adds basic and skill DPS, the skill cooldown and its average with Pure Wizard's Hourglass, attack, increased and more damage, crit and attack speed.
 4. The **🔒 Optimal** tab shows the best lines, runes and orb the model finds. *Roll quality from* decides how good those rolls are:
    - **Auto**: the first complete loadout's roll quality (every line, rune and orb filled), else max rolls
    - **Max rolls**: every line, rune and orb at the top of its roll range
    - a named loadout
-5. **⚙ Settings** holds account levels (EXP, treasures, player skills, guild, colonies, passive tree), team (Pure Wizard, Shared Sand, Sara, Dark Skeleton, Edward, Archer Trio) and castle base. Most players never need to open it.
+5. **⚙ Settings** holds account levels (EXP, treasures, player skills, guild, colonies, passive tree), team (Pure Wizard, Shared Sand, Sara, Dark Skeleton, Edward, Archer Trio) and castle base, plus the monster density for Area DPS under **Advanced**. Most players never need to open it.
 
 Values are typed as the game shows them (`18.4` for 18.4 %, `1.84` for a −1.84 s cooldown line). A red outline means the unit can't use that line, rune or orb (it is not counted); amber means the value is outside the usual roll range (it is still counted). Everything is saved in your browser.
 

@@ -16,9 +16,17 @@
     {#each RELEASES as r (r.version)}
       <section>
         <h3>v{r.version}</h3>
-        <ul>
-          {#each r.notes as n}<li>{n}</li>{/each}
-        </ul>
+        {#each r.notes.filter((n) => typeof n !== 'string') as g}
+          <h4>{g.title}</h4>
+          <ul>
+            {#each g.notes as n}<li>{n}</li>{/each}
+          </ul>
+        {/each}
+        {#if r.notes.some((n) => typeof n === 'string')}
+          <ul>
+            {#each r.notes.filter((n) => typeof n === 'string') as n}<li>{n}</li>{/each}
+          </ul>
+        {/if}
       </section>
     {/each}
   </div>
@@ -36,6 +44,7 @@
   }
   h2 { margin: 0; font-size: 1.1rem; }
   h3 { font-size: 0.95rem; margin: 0.9rem 0 0.3rem; color: var(--accent-2); }
+  h4 { font-size: 0.9rem; margin: 0.5rem 0 0.2rem; }
   .body { padding: 0.2rem 1rem 1rem; }
   section + section { border-top: 1px solid var(--line); }
   ul { margin: 0 0 0.6rem; padding-left: 1.2rem; }

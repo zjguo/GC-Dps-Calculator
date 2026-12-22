@@ -1,7 +1,7 @@
 // Loadouts as the player enters them, and their conversion to the model's gear totals.
 import { ITEMS, ITEMSTATS, ORBS } from '../model/data';
 import {
-  addOrb, candidates, itemCooldownOk, lineRange, orbVal, runeRange, runeVal, statLine, townArcher, Unit,
+  addOrb, candidates, itemCooldownOk, lineRange, orbVal, runeRange, runeVal, statLine, townArcher, Unit, WEAPON_ONLY_RUNES,
   type Candidates, type Gear, type GearPart, type Rolls, type Selection,
 } from '../model/model';
 import { orbName } from './names';
@@ -123,9 +123,13 @@ export function markLine(c: Candidates, shape: Shape, row: number, e: LineEntry,
   const [a, b] = lineRangeDisplay(e.stat);
   return e.value < a - 1e-9 || e.value > b + 1e-9 ? 'range' : 'ok';
 }
-export function markRune(c: Candidates, e: RuneEntry): Mark {
+/** Runes an item's rune row may hold: weapon-only runes (TNT Damage) on the weapon (item 0) only. */
+export function runeOptions(c: Candidates, item: number): string[] {
+  return item === 0 ? c.runes : c.runes.filter((r) => !WEAPON_ONLY_RUNES.has(r));
+}
+export function markRune(c: Candidates, e: RuneEntry, item = 0): Mark {
   if (!e.rune) return 'ok';
-  if (!c.runes.includes(e.rune)) return 'invalid';
+  if (!runeOptions(c, item).includes(e.rune)) return 'invalid';
   if (e.value === null) return 'ok';
   const [a, b] = runeRangeDisplay(e.rune);
   return e.value < a - 1e-9 || e.value > b + 1e-9 ? 'range' : 'ok';
@@ -153,7 +157,7 @@ export function gearPartsOf(l: Loadout, c: Candidates, unit?: Unit): GearPart[] 
       }
     });
     for (const e of item.runes.slice(0, shape.runes)) {
-      if (e.rune && e.value !== null && markRune(c, e) !== 'invalid') {
+      if (e.rune && e.value !== null && markRune(c, e, i) !== 'invalid') {
         const st = runeStat(e.rune);
         runes[st] = (runes[st] ?? 0) + toModel(statUnit(st), e.value);
       }
@@ -202,18 +206,18 @@ const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 export function rollsOf(l: Loadout, c: Candidates, fallback: Rolls): Rolls {
   const shape = shapeOf(c);
   const pos = { line: [] as number[], rune: [] as number[], orb: [] as number[] };
-  for (const it of l.items) {
+  l.items.forEach((it, i) => {
     it.lines.slice(0, shape.lines).forEach((e, row) => {
       if (!e.stat || e.value === null || markLine(c, shape, row, e, it.lines) === 'invalid') return;
       const [a, b] = lineRange(e.stat);
       if (b > a) pos.line.push(clamp01((toModel(statUnit(e.stat), e.value) - a) / (b - a)));
     });
     for (const e of it.runes.slice(0, shape.runes)) {
-      if (!e.rune || e.value === null || markRune(c, e) === 'invalid') continue;
+      if (!e.rune || e.value === null || markRune(c, e, i) === 'invalid') continue;
       const [a, b] = runeRange(e.rune);
       if (b > a) pos.rune.push(clamp01((toModel(statUnit(runeStat(e.rune)), e.value) - a) / (b - a)));
     }
-  }
+  });
   if (l.orb.name && l.orb.value !== null && markOrb(c, l.orb.name, l.orb.value) !== 'invalid') {
     const o = ORBS[l.orb.name];
     if (o.MaxValue > o.MinValue) pos.orb.push(clamp01((l.orb.value / 100 - o.MinValue) / (o.MaxValue - o.MinValue)));
@@ -229,6 +233,8 @@ export function selectionToLoadout(sel: Selection, c: Candidates, rolls: Rolls, 
   l.weapon = base.weapon;
   l.taLayout = base.taLayout;
   const rpi = shape.runes;
+  // weapon-only runes (TNT Damage) go on the weapon (item 0)
+  const runes = [...sel.runes.filter((r) => WEAPON_ONLY_RUNES.has(r)), ...sel.runes.filter((r) => !WEAPON_ONLY_RUNES.has(r))];
   // interleave the sorted lines so equal stats spread over both items, then give each 3rd (red) line
   // to the item holding fewer copies of that stat
   const perItem: string[][] = [[], []];
@@ -255,7 +261,7 @@ export function selectionToLoadout(sel: Selection, c: Candidates, rolls: Rolls, 
     perItem[i].forEach((st, row) => {
       it.lines[row] = { stat: st, value: toDisplay(statUnit(st), statLine(st, rolls.line)) };
     });
-    sel.runes.slice(i * rpi, (i + 1) * rpi).forEach((r, k) => {
+    runes.slice(i * rpi, (i + 1) * rpi).forEach((r, k) => {
       it.runes[k] = { rune: r, value: toDisplay(statUnit(runeStat(r)), runeVal(r, rolls.rune)) };
     });
   });

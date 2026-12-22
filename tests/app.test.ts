@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Ctx, DEFAULT_SETTINGS, dps, itemCooldownOk, MAX_ROLLS, optimize, Unit, type Target } from '../src/model/model';
+import { Ctx, DEFAULT_SETTINGS, dps, gearDict, itemCooldownOk, MAX_ROLLS, optimize, Unit, type Target } from '../src/model/model';
 import { DEFAULTS } from '../src/app/defaults';
 import {
   candidates, emptyLoadout, gearOf, markLine, missing, rollsOf, rowOptions, selectionToLoadout, shapeOf, unitFor,
@@ -32,6 +32,22 @@ describe('optimal loadout round trip', () => {
       if (r!.sel.orb) expect(back.orb).toBeCloseTo(rolls.orb, 1);
     });
   }
+});
+
+describe('area units', () => {
+  it('Optimal has the highest Area DPS, and reports total DPS separately', { timeout: 60000 }, () => {
+    for (const unit of ['PoseidonBII', 'MechanicRambo', 'IceSorceressIII']) {
+      const u = new Unit(unit);
+      const r = findOptimal({ unit, level: 10000, target: 'ground', settings: DEFAULT_SETTINGS, rolls: MAX_ROLLS })!;
+      const ctx = new Ctx(DEFAULT_SETTINGS);
+      ctx.weapon = 'FlameBow';
+      const total = optimize(u, 10000, 'ground', ctx, MAX_ROLLS);
+      const g = gearDict(total.sel.lines, total.sel.specials, total.sel.runes, total.sel.orb, MAX_ROLLS);
+      expect(r.stats!.aoe, unit).toBeGreaterThanOrEqual(dps(u, 10000, g, 'ground', ctx, undefined, 'area') * (1 - 1e-9));
+      expect(r.dps, unit).toBeCloseTo(r.stats!.basic + r.stats!.active, 3);
+      expect(r.dps, unit).toBeLessThanOrEqual(total.dps * (1 + 1e-9));
+    }
+  });
 });
 
 describe('loadouts', () => {

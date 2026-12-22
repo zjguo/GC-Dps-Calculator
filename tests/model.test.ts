@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  Ctx, Unit, appUnits, dps, optimize, statSources, townArcher, type Breakdown, type Settings, type Source, type Target,
+  Ctx, DEFAULT_SETTINGS, Unit, aoeArea, appUnits, candidates, dps, optimize, skillMax, statSources, townArcher, tskill, usesAreaDps, type Breakdown, type Settings, type Source, type Target,
 } from '../src/model/model';
 
 const fx = (name: string) => JSON.parse(readFileSync(join(__dirname, 'fixtures', name), 'utf-8'));
@@ -108,7 +108,7 @@ describe('skill DPS parts', () => {
     expect(bad.slice(0, 10)).toEqual([]);
   });
 
-  it('multi-target damage is part of Skill DPS, and only chains and bolts have it', { timeout: 60000 }, () => {
+  it('multi-target damage is part of Skill DPS, and only chains, bolts and Shadow Attack have it', { timeout: 60000 }, () => {
     const bad: string[] = [];
     const seen = new Set<string>();
     for (const c of dpsCases) {
@@ -118,7 +118,7 @@ describe('skill DPS parts', () => {
       dps(u, c.level, c.gear, c.target as Target, ctx, out);
       if (!out.b) continue;
       const { multi, active } = out.b;
-      const chains = u.active === 'LightningArrow' || u.auto.name === 'AutoThunderBolts' || (u.weapon === 'Lightning' && u.passives.includes('ChainLightning'));
+      const chains = u.active === 'LightningArrow' || u.active === 'ShadowAttack' || u.auto.name === 'AutoThunderBolts' || (u.weapon === 'Lightning' && u.passives.includes('ChainLightning'));
       if (multi < 0 || multi > active * (1 + 1e-9) || (!chains && multi !== 0)) bad.push(`${c.unit} ${c.target}: ${multi} of ${active}`);
       if (multi > 0) seen.add(c.unit);
     }
@@ -126,14 +126,104 @@ describe('skill DPS parts', () => {
     expect(seen.size).toBeGreaterThan(0);
   });
 
-  it('area skill damage raises area skills only', () => {
+  it('area skill damage adds to the skill value, for area skills only', () => {
     const ctx = ctxs[0];
     ctx.weapon = 'FlameBow';
     const area = new Unit('DarkFireSorcerer');
-    const other = new Unit('DarkAssassin');
+    const other = new Unit('DarkRogueII');
     const run = (u: Unit, g: Record<string, number>) => { const o: { b?: Breakdown } = {}; dps(u, 10000, g, 'boss', ctx, o); return o.b!.active; };
-    expect(run(area, { AreaSkillDamage: 1 }) / run(area, {})).toBeCloseTo(2, 6);
+    // Meteor's value is 7 plus the tree's bonus; +100% makes it 1 more, not double
+    const value = skillMax('Meteor') + tskill('Meteor', 2);
+    expect(run(area, { AreaSkillDamage: 1 }) / run(area, {})).toBeCloseTo((value + 1) / value, 6);
+    const poseidon = new Unit('PoseidonBII');
+    expect(run(poseidon, { AreaSkillDamage: 2 }) / run(poseidon, {})).toBeCloseTo(11 / 9, 6);
+    // Goblin's TNT is a basic attack: 2.5 + 0.2 from the tree
+    const tnt = (g: Record<string, number>) => { const o: { b?: Breakdown } = {}; dps(new Unit('GoblinRedII'), 10000, g, 'boss', ctx, o); return o.b!.basic; };
+    expect(tnt({ AreaSkillDamage: 1 }) / tnt({})).toBeCloseTo(3.7 / 2.7, 6);
+    for (const k of ['DarkAssassin', 'GoblinRedII', 'PoseidonBII', 'DarkFireSorcerer']) expect(candidates(new Unit(k)).red, k).toContain('AreaSkillDamage');
+    for (const k of ['SharpenSuccubus', 'DarkRogueII', 'ThunderZeus2']) expect(candidates(new Unit(k)).red, k).not.toContain('AreaSkillDamage');
     expect(run(other, { AreaSkillDamage: 1 })).toBeCloseTo(run(other, {}), 6);
+  });
+});
+
+describe('Area DPS', () => {
+  const run = (name: string, target: Target = 'ground', st: Partial<Settings> = {}) => {
+    const ctx = new Ctx({ ...DEFAULT_SETTINGS, ...st });
+    ctx.weapon = 'FlameBow';
+    const o: { b?: Breakdown } = {};
+    dps(new Unit(name), 10000, {}, target, ctx, o);
+    return o.b!;
+  };
+
+  it('skill areas: shape grown by the monster radius, cut to the lane height', () => {
+    expect(aoeArea('TNT')).toBeCloseTo(1.87 * 1.25, 9);
+    expect(aoeArea('WaterSpear')).toBeCloseTo(1.40, 2);
+    expect(aoeArea('Blizzard')).toBeCloseTo(1.65 * 1.05, 9);
+    expect(aoeArea('Slash')).toBeCloseTo(11.25, 9);
+    expect(aoeArea('DrillBurst')).toBeNull();
+  });
+
+  it('is single-target DPS of the skill x (1 + density x area)', () => {
+    for (const density of [0, 1.5, 3]) {
+      const b = run('DarkFireSorcerer', 'ground', { monsterDensity: density });
+      expect(b.aoeParts.map((p) => p.skill)).toEqual(['Meteor']);
+      expect(b.aoeParts[0].single / b.active).toBeCloseTo(1, 9);
+      expect(b.aoe / (b.active * (1 + density * aoeArea('Meteor')!))).toBeCloseTo(1, 9);
+    }
+  });
+
+  it('covers basic attacks and fixed target counts', () => {
+    const goblin = run('GoblinRedII');
+    expect(goblin.aoeParts[0].single / (goblin.basic + goblin.active)).toBeCloseTo(1, 9);
+    const poseidon = run('PoseidonBII');
+    expect(Object.fromEntries(poseidon.aoeParts.map((p) => [p.skill, p.area === null ? p.factor : null]))).toEqual({ WaterSlash: 6, WaterSpear: null });
+  });
+
+  it('counts poison on the AoE hits', () => {
+    const b = run('Viper');
+    const direct = b.basic + b.active - b.poison;
+    expect(b.poison).toBeGreaterThan(0);
+    expect(b.aoeParts[0].single / ((b.active - b.poison) * (1 + b.poison / direct))).toBeCloseTo(1, 9);
+  });
+
+  it('averages over timed buffs like DPS does', () => {
+    const b = run('Cannon', 'ground', { stoneCooldown: 10, pwCooldown: 0 });
+    expect(b.aoeParts[0].single / b.basic).toBeCloseTo(1, 9);
+    expect(b.aoe / b.aoeParts[0].dps).toBeCloseTo(1, 9);
+  });
+
+  it('is 0 for units without an area skill, and against bosses and flyers', () => {
+    for (const u of ['SharpenSuccubus', 'DarkRogueII', 'DarkLightningWizard', 'Thor']) expect(run(u).aoe, u).toBe(0);
+    for (const t of ['boss', 'flying', 'bossflying'] as Target[]) expect(run('DarkFireSorcerer', t).aoe).toBe(0);
+  });
+});
+
+describe('Area DPS objective', () => {
+  it('usesAreaDps picks exactly the units that have Area DPS', () => {
+    const ctx = new Ctx(DEFAULT_SETTINGS);
+    ctx.weapon = 'FlameBow';
+    for (const k of appUnits()) {
+      const u = new Unit(k);
+      for (const t of ['ground', 'boss', 'flying', 'bossflying'] as Target[]) {
+        const o: { b?: Breakdown } = {};
+        dps(u, 10000, {}, t, ctx, o);
+        if (o.b) expect(usesAreaDps(u, t), `${k} ${t}`).toBe(o.b.aoe > 0);
+        expect(dps(u, 10000, {}, t, ctx, undefined, 'area'), `${k} ${t}`).toBeCloseTo(o.b?.aoe ?? 0, 6);
+      }
+    }
+  });
+});
+
+describe('Shadow Attack', () => {
+  it('hits 10 enemies on waves, one of them the main target, and one enemy on bosses', () => {
+    const ctx = new Ctx(DEFAULT_SETTINGS);
+    ctx.weapon = 'FlameBow';
+    const run = (t: Target) => { const o: { b?: Breakdown } = {}; const v = dps(new Unit('DarkRogueII'), 10000, {}, t, ctx, o); return { v, b: o.b! }; };
+    const g = run('ground'), b = run('boss');
+    expect(b.b.multi).toBe(0);
+    expect((g.v - g.b.multi) / b.v).toBeCloseTo(1, 9); // the main target takes the same damage
+    expect(g.b.skillHits).toBe(10);
+    expect(g.b.multi).toBeGreaterThan(0);
   });
 });
 

@@ -67,6 +67,7 @@ export interface Settings {
   teamArcherTrio: number;
   archerCount: number;
   costumeLevel: number;
+  monsterDensity: number; // monsters per square unit of lane, for AoE DPS
 }
 
 /**
@@ -88,7 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   treasuresOn: {},
   playerSkillLevels: {}, cde: 26, guildLevel: 20, uniGuild: true, coloniesComplete: true,
   springWater: true, treeBridges: false, pwCooldown: null, sharedSand: true,
-  saraQuickPoison: true, darkSkeletonCooldown: 5, stoneCooldown: 0, edwardFieldMastery: false, solarFireCritChance: false, thorChainMastery: false, castleBase: null, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6,
+  saraQuickPoison: true, darkSkeletonCooldown: 5, stoneCooldown: 0, edwardFieldMastery: false, solarFireCritChance: false, thorChainMastery: false, castleBase: null, teamArcherTrio: 0, archerCount: 1, costumeLevel: 6, monsterDensity: 1.5,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -247,7 +248,56 @@ const ACTIVE: Record<string, string> = {
   TNTFactory: 'asbuff',
   LightningArrow: 'dmgbuff',
 };
-const MULTI_HIT_NUKES = new Set(['Meteor', 'Ceres', 'Slash', 'PoisonDrone', 'Blizzard']);
+const MULTI_HIT_NUKES = new Set(['Meteor', 'Ceres', 'Slash', 'PoisonDrone', 'Blizzard', 'WaterSpear']);
+// Water Spear searches ground monsters only: no skill damage on flying waves (dragons still count)
+const GROUND_ONLY_NUKES = new Set(['WaterSpear']);
+/** A rune that only fits the weapon (Goblin's TNT Damage rune: Hammer slot). */
+export const WEAPON_ONLY_RUNES = new Set(['TNTDamageRune']);
+
+// ---------------------------------------------------------------- area of effect
+/** A typical monster's body radius: a hit counts when the body touches the area, so every area grows by this much. */
+const MONSTER_RADIUS = 0.275;
+/** The lane monsters walk on: 5 rows of 0.25, and 9 from the wall to where they appear. */
+const LANE_HEIGHT = 1.25;
+const LANE_LENGTH = 9;
+type AoeShape = { box: [number, number] } | { circle: number } | 'lane';
+/** What one hit covers, passive tree radius bonuses included. 'lane' hits every monster on the lane. */
+const AOE_SHAPES: Record<string, AoeShape> = {
+  Meteor: { box: [1.32, 0.9] }, Ceres: { box: [2.5, 1.8] }, FrozenSpike: { box: [2.0, 1.75] }, Blizzard: { box: [1.1, 0.5] },
+  Bombard: { box: [1.1, 0.75] }, CannonBall: { box: [1.1, 0.75] },
+  VenomBlast: { box: [2.3, 1.0] }, WildFury: { box: [2.3, 1.0] }, Frost: { box: [3.5, 5.5] },
+  PoisonDrone: { circle: 0.6 }, WaterSpear: { circle: 0.4 }, TNT: { box: [1.32, 0.792] },
+  Slash: 'lane',
+};
+
+/** Area a skill's hit covers, grown by the monster radius and cut to the lane's height; null when it has no area. */
+export function aoeArea(skill: string): number | null {
+  const s = AOE_SHAPES[skill];
+  if (!s) return null;
+  if (s === 'lane') return LANE_LENGTH * LANE_HEIGHT;
+  if ('box' in s) return (s.box[0] + 2 * MONSTER_RADIUS) * Math.min(s.box[1] + 2 * MONSTER_RADIUS, LANE_HEIGHT);
+  const r = s.circle + MONSTER_RADIUS;
+  const h = Math.min(r, LANE_HEIGHT / 2);
+  return 2 * (h * Math.sqrt(r * r - h * h) + r * r * Math.asin(h / r));
+}
+
+/**
+ * Units judged by Area DPS instead of total DPS: those with an area skill or area basic attack, on ground waves
+ * (the monster density is that of ground monsters).
+ */
+export function usesAreaDps(unit: Unit, target: Target): boolean {
+  if (target !== 'ground' || unit.archer) return false;
+  return (unit.activeKind() === 'nuke' && unit.active! in AOE_SHAPES)
+    || WEAPONS[unit.weapon]?.Arrow === 'CannonBall'
+    || (unit.weapon === 'GoblinTNT' && unit.passives.includes('TNT'))
+    || (unit.weapon === 'PoseidonSpear' && unit.passives.includes('WaterSlash'));
+}
+
+/** What dps() returns: the unit's total DPS, or its Area DPS (Breakdown.aoe). */
+export type Objective = 'total' | 'area';
+
+/** One skill's share of Area DPS: dps = single x factor, factor = 1 + density x area, or the number of targets. */
+export interface AoePart { skill: string; label: string; single: number; area: number | null; factor: number; dps: number }
 
 let parentsCache: Map<string, string> | null = null;
 function parents(): Map<string, string> {
@@ -586,9 +636,15 @@ export interface Candidates {
   nRunes: number;
 }
 
-/** A damage skill (nuke) whose AttackType is Area: the AreaSkillDamage red line raises its damage. */
-export function isAreaNuke(unit: Unit): boolean {
-  return unit.activeKind() === 'nuke' && SKILLS[unit.active ?? '']?.AttackType === 'Area';
+/** Skills the Area Skill Damage red line counts for: it's added to the skill's damage value (9 + 100% + 100% = 11). */
+function isAreaSkill(skill: string): boolean {
+  return ['Area', 'All'].includes(SKILLS[skill]?.AttackType);
+}
+
+/** Units with a modelled damage skill the Area Skill Damage red line counts for: their damage skill, TNT or Bomb Arrow. */
+export function usesAreaSkillDamage(unit: Unit): boolean {
+  return (unit.activeKind() === 'nuke' && isAreaSkill(unit.active!))
+    || (unit.weapon === 'GoblinTNT' && unit.passives.includes('TNT')) || unit.passives.includes('BombArrow');
 }
 
 /** A unit whose basic attack is chain lightning: the Chain red line adds chain targets. */
@@ -608,12 +664,13 @@ export function candidates(unit: Unit): Candidates {
   if (hasCdActive) normal.push('Cooldown');
   const red = ['BossDamage', 'AirDamage', ...(hasCdActive ? ['CooldownInt'] : []),
     ...(unit.bow && unit.cls === 'Archer' ? ['MultipleShot'] : []),
-    ...(isAreaNuke(unit) ? ['AreaSkillDamage'] : []),
+    ...(usesAreaSkillDamage(unit) ? ['AreaSkillDamage'] : []),
     ...(hasChainLightning(unit) ? ['Chain'] : [])];
   const third = [...normal, ...red];
   const runes = ['DamageRune', 'DamageFlatRune', 'AttackSpeedRune', 'CritDamageRune', 'BossDamageRune'];
   if (unit.element && unit.element in ELEM_RUNE) runes.push(ELEM_RUNE[unit.element]);
   if (unit.element === 'Poison' && !unit.archer) runes.push('PoisonStackRune');
+  if (unit.weapon === 'GoblinTNT') runes.push('TNTDamageRune');
   const ak = unit.activeKind();
   if (ak && ['asbuff', 'dmgbuff', 'strafe'].includes(ak) && SKILLS[unit.active ?? '']?.SupportSkillDurationRune) {
     runes.push('SkillDurationRune');
@@ -657,13 +714,15 @@ export interface Breakdown {
   cc: number; cd: number; crit: number; resist: number; hit: number; as_inc: number; rate: number;
   basic: number; active: number; cooldown: number | null; cooldownRaw: number | null; kind: string | undefined; arrows: number;
   hits: number; skillHits: number | null;
-  /** Part of active (Skill DPS) dealt to enemies other than the main target: Lightning Arrow chains, Auto Thunder Bolts. */
+  /** Part of active (Skill DPS) dealt to enemies other than the main target: Lightning Arrow, chains, Auto Thunder Bolts, Shadow Attack. */
   multi: number;
   blessed: number; soul: number; poison: number; state: number; fly_tree: number;
   /** Poison units only (else null): share of poison damage dealt at once, and the damage-over-time bonus on each hit. */
   poisonInstant: number | null; poisonDot: number | null;
   /** What Skill DPS (active) is made of: each value is DPS, summing to active; sub-lines explain the main skill. */
   skillParts: Source[];
+  /** Damage per second of the AoE skills to all the monsters they hit, and each skill's share. Ground waves only. */
+  aoe: number; aoeParts: AoePart[];
 }
 
 function strafeMult(unit: Unit): number {
@@ -679,7 +738,8 @@ interface BuffsOn { stone: boolean; pb: boolean }
  * DPS averaged over the uptime of timed team buffs (Stone's buff on towers, Pointed Bone on the town archers):
  * dpsAt() with each buff on and off, weighted by how much of the time it is up.
  */
-export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, out?: { b?: Breakdown }): number {
+export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, out?: { b?: Breakdown },
+  objective: Objective = 'total'): number {
   const su = unit.tower && !unit.archer ? ctx.stoneUp : 0;
   const pu = unit.archer ? ctx.pbUp : 0;
   const states: [number, BuffsOn][] = [];
@@ -689,12 +749,12 @@ export function dps(unit: Unit, level: number, gear: Gear, target: Target, ctx: 
       if (w > 1e-12) states.push([w, { stone, pb }]);
     }
   }
-  if (states.length === 1) return dpsAt(unit, level, gear, target, ctx, out, states[0][1]);
+  if (states.length === 1) return dpsAt(unit, level, gear, target, ctx, out, states[0][1], objective);
   let total = 0;
   const bs: [number, Breakdown][] = [];
   for (const [w, on] of states) {
     const o: { b?: Breakdown } | undefined = out ? {} : undefined;
-    total += w * dpsAt(unit, level, gear, target, ctx, o, on);
+    total += w * dpsAt(unit, level, gear, target, ctx, o, on, objective);
     if (o?.b) bs.push([w, o.b]);
   }
   if (out && bs.length === states.length) out.b = blendBreakdown(bs);
@@ -710,11 +770,14 @@ function blendBreakdown(bs: [number, Breakdown][]): Breakdown {
   b.skillParts = bs[0][1].skillParts.map((p) => ({
     ...p, value: bs.reduce((t, [w, x]) => t + w * (x.skillParts.find((q) => q.label === p.label)?.value ?? 0), 0),
   }));
+  const mean = (label: string, k: 'single' | 'dps') =>
+    bs.reduce((t, [w, x]) => t + w * (x.aoeParts.find((q) => q.label === label)?.[k] ?? 0), 0);
+  b.aoeParts = bs[0][1].aoeParts.map((p) => ({ ...p, single: mean(p.label, 'single'), dps: mean(p.label, 'dps') }));
   return b as unknown as Breakdown;
 }
 
 function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, out: { b?: Breakdown } | undefined,
-  on: BuffsOn): number {
+  on: BuffsOn, objective: Objective): number {
   if (!unit.damage || !unit.interval || !unit.canHit(target)) return 0.0;
   const el = unit.element;
   const archer = unit.archer;
@@ -831,6 +894,7 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
   const rate = (extra: number, intervalMult = 1.0) =>
     1 / Math.max(unit.interval * intervalMult / (1 + asInc + extra), MIN_INTERVAL);
 
+  const areaSkill = (skill: string) => (isAreaSkill(skill) ? g('AreaSkillDamage') : 0);
   // arrows: damage per attack in hits; hits: how many projectiles or enemies an attack hits
   let arrows = 1, arrowsStrafe = 1;
   if (unit.bow && !archer) {
@@ -874,9 +938,18 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
     chainV = chainOthers ? (sumHits(hits + chainOthers) - sumHits(hits)) / chainOthers : 0;
   }
   if (unit.passives.includes('BombArrow')) {
-    const bomb = applyMod(skillMax('BombArrow'), unit.passiveMods.BombArrow.Value) + tskill('BombArrow', 2);
+    const bomb = applyMod(skillMax('BombArrow'), unit.passiveMods.BombArrow.Value) + tskill('BombArrow', 2) + areaSkill('BombArrow');
     arrows *= 1 + bomb;
     arrowsStrafe *= 1 + bomb;
+  }
+  // Goblin's TNT: each attack throws `count` TNTs, each exploding for (TNT value + TNT Damage rune + Area Skill Damage) x hit
+  if (unit.weapon === 'GoblinTNT' && unit.passives.includes('TNT')) {
+    arrows = arrowsStrafe = skillCount(unit, 'TNT', unit.passiveMods.TNT)
+      * (applyMod(skillMax('TNT'), (unit.passiveMods.TNT ?? {}).Value) + tskill('TNT', 2) + g('TNTDamage') + areaSkill('TNT'));
+  }
+  // Poseidon's Water Slash: each attack hits up to `count` different enemies once for value x hit (one on the main target)
+  if (unit.weapon === 'PoseidonSpear' && unit.passives.includes('WaterSlash')) {
+    arrows = arrowsStrafe = applyMod(skillMax('WaterSlash'), (unit.passiveMods.WaterSlash ?? {}).Value) + tskill('WaterSlash', 2);
   }
   if (unit.weapon === 'Claw') {
     const dc = Math.min(ctx.t('DoubleClaws'), 1.0);
@@ -894,17 +967,31 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
   let v = 0, up = 0;
   let skillHits: number | null = null;
   let multi = 0.0; // damage to other enemies (part of act)
+  let multiEnemies = 1; // how many enemies that damage is spread over (matters for poison only)
   const parts: Source[] = [];
   // the Skill DPS breakdown is only built when asked for (the optimizer calls dps() very often)
   const addPart = out ? (f: () => Source) => { parts.push(f()); } : (_f: () => Source) => {};
   const sk = (n: string) => n.replace(/([a-z])([A-Z])/g, '$1 $2');
   const x2 = (f: number) => '×' + f.toFixed(2);
   const pc = (f: number) => (f * 100).toFixed(2) + '%';
+  // AoE skills and their DPS on the main target (before poison). The density is that of ground monsters, so ground waves only.
+  const aoeParts: AoePart[] = [];
+  const addAoe = (skill: string, label: string, single: number, targets: number | null = null) => {
+    const area = targets === null ? aoeArea(skill) : null;
+    if ((!out && objective !== 'area') || target !== 'ground' || single <= 0 || (area === null && targets === null)) return;
+    aoeParts.push({ skill, label, single, area, factor: targets ?? 1 + ctx.s.monsterDensity * area!, dps: 0 });
+  };
+  const basicShot = !archer ? WEAPONS[unit.weapon]?.Arrow : undefined;
+  if (basicShot === 'CannonBall') addAoe('CannonBall', 'Cannonballs (basic attack)', basic);
+  if (unit.weapon === 'PoseidonSpear' && unit.passives.includes('WaterSlash')) {
+    addAoe('WaterSlash', 'Water Slash (basic attack)', basic, skillCount(unit, 'WaterSlash', unit.passiveMods.WaterSlash));
+  }
   if (kind) {
     const activeName = unit.active!;
     cdn = ctx.cooldown(unit, gear);
     cdRaw = ctx.cooldown(unit, gear, false);
-    v = applyMod(skillMax(activeName), unit.mods.Value) + tskill(activeName, 2);
+    const areaBonus = areaSkill(activeName);
+    v = applyMod(skillMax(activeName), unit.mods.Value) + tskill(activeName, 2) + areaBonus;
     let t = applyMod(skillMax(activeName, 'MaxTime'), unit.mods.Time);
     if (t) {
       t += tskill(activeName, 3);
@@ -916,15 +1003,25 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
       const sCrit = 1 + Math.min(cc + tskill(activeName, 7), 1.0) * (cd + tskill(activeName, 8));
       let n = MULTI_HIT_NUKES.has(activeName) ? skillCount(unit, activeName, unit.mods) : 1;
       if (activeName === 'Meteor' && ctx.t('MeteorTargeting') < 1) n = 1;
-      const area = isAreaNuke(unit) ? 1 + g('AreaSkillDamage') : 1;
-      act = n * v * hit / crit * sCrit * area / cdn;
+      act = n * v * hit / crit * sCrit / cdn;
+      if (GROUND_ONLY_NUKES.has(activeName) && target === 'flying') act = 0;
       skillHits = n;
+      // Shadow Attack hits up to `count` different enemies once each: one on the main target, the rest on others
+      const enemies = activeName === 'ShadowAttack' && crowd ? skillCount(unit, activeName, unit.mods) : 1;
+      if (enemies > 1) {
+        multiEnemies = enemies - 1;
+        multi += act * multiEnemies;
+        act *= enemies;
+        skillHits = n * enemies;
+      }
+      addAoe(activeName, sk(activeName), act);
       addPart(() => ({ label: sk(activeName), value: act, sub: [
         { label: 'Hit before crit', value: hit / crit, text: (hit / crit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
         { label: 'Skill damage', value: v, text: x2(v) },
+        ...(areaBonus ? [{ label: 'of which Area Skill Damage lines', value: areaBonus, text: '+' + areaBonus.toFixed(2) }] : []),
         { label: 'Hits per cast', value: n, text: n.toFixed(2) },
+        ...(enemies > 1 ? [{ label: 'Enemies hit (once each)', value: enemies, text: x2(enemies) }] : []),
         { label: 'Skill crit (average)', value: sCrit, text: x2(sCrit) },
-        ...(isAreaNuke(unit) ? [{ label: 'Area skill damage (red lines)', value: area, text: x2(area) }] : []),
         { label: 'Divided by cooldown', value: cdn!, text: cdn!.toFixed(2) + ' s' },
       ] }));
     } else if (kind === 'asbuff') {
@@ -960,6 +1057,8 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
       ] }));
     }
   }
+  // TNT Factory only adds attack speed, so its extra attacks throw TNTs too
+  if (unit.weapon === 'GoblinTNT' && unit.passives.includes('TNT')) addAoe('TNT', 'TNT (basic attack)', basic + act);
   const chainRate = rate(0) + (kind === 'asbuff' ? (rate(v) - rate(0)) * up : 0);
   if (chainOthers > 0) {
     const extra = chainRate - rate(0);
@@ -993,9 +1092,10 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
     addPart(() => ({ label: 'Soul Consume (during Honey Trap)', value: soul }));
   }
   if (unit.active === 'PoisonDrone') {
-    const dv = applyMod(skillMax('PoisonDrone'), unit.mods.Value) + tskill('PoisonDrone', 2);
+    const dv = applyMod(skillMax('PoisonDrone'), unit.mods.Value) + tskill('PoisonDrone', 2) + areaSkill('PoisonDrone');
     const drone = basic * ctx.t('SummonDroneOnAttack') * dv;
     act += drone;
+    addAoe('PoisonDrone', 'Drones summoned by attacks', drone);
     if (drone) addPart(() => ({ label: 'Drones summoned by attacks (passive tree)', value: drone }));
   }
   if (unit.auto.name === 'AutoThunderBolts' && crowd) {
@@ -1029,11 +1129,14 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
   let pr = 0.0;
   let poisonDot: number | null = null;
   const st = archer ? 0 : g('PoisonStack');
-  const direct = basic + act - worm;
+  const direct = basic + act - worm - multi; // to the main target
+  let multiPoison = 0.0; // poison on the other enemies
   if (el === 'Poison' && ctx.telem(el, 'Poison') > 0) {
     const k = ctx.telem(el, 'PoisonDoT') + ctx.t('PoisonDamagePerBoost') * st;
     const r = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.t('PoisonInstantDamagePerBoost') * st + ctx.quickPoison));
-    poison = k * (r * direct + (1 - r) * Math.min(direct, hit / POISON_DOT_TIME));
+    const poisonOn = (d: number) => k * (r * d + (1 - r) * Math.min(d, hit / POISON_DOT_TIME)); // on one enemy hit for d DPS
+    poison = poisonOn(direct);
+    multiPoison = multi ? multiEnemies * poisonOn(multi / multiEnemies) : 0;
     pr = r;
     poisonDot = k;
     if (worm) {
@@ -1056,18 +1159,23 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
       poison = bow * (r * n + (1 - r) * Math.min(n, 1 / POISON_DOT_TIME));
     }
   }
-  // poison on hits to other enemies counts as multi-target too (in proportion to the hits it comes from)
-  if (direct > 0) multi *= 1 + poison / direct;
+  if (direct > 0) for (const p of aoeParts) p.single *= 1 + poison / direct;
+  // poison on the other enemies counts as multi-target too
+  multi += multiPoison;
+  poison += multiPoison;
+  let aoe = 0;
+  for (const p of aoeParts) aoe += p.dps = p.single * p.factor;
   act += poison;
   if (poison) addPart(() => ({ label: 'Poison damage (on basic and skill hits)', value: poison }));
   if (out) {
     out.b = {
       orig, flat, exp, atk, inc, boss, fly, more, cc, cd, crit, resist: 1 + resist, hit, as_inc: asInc,
       rate: rate(0), basic, active: act, skillParts: parts, cooldown: cdn, cooldownRaw: cdRaw, kind, arrows, hits, skillHits, multi, blessed, soul, poison, state, fly_tree: flyTree,
+      aoe, aoeParts,
       poisonInstant: poisonDot === null ? null : pr, poisonDot,
     };
   }
-  return basic + act;
+  return objective === 'area' ? aoe : basic + act;
 }
 
 // ---------------------------------------------------------------- stat sources
@@ -1256,10 +1364,11 @@ export function* multisets<T>(items: readonly T[], k: number): Generator<T[]> {
 }
 
 export interface Selection { lines: string[]; specials: string[]; runes: string[]; orb: string | null }
+/** dps is the objective's value: total DPS or Area DPS. */
 export interface OptimizeResult { dps: number; sel: Selection }
 
 export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, rolls: Rolls,
-  excludeOrbs: readonly string[] = []): OptimizeResult {
+  excludeOrbs: readonly string[] = [], objective: Objective = 'total'): OptimizeResult {
   const c = candidates(unit);
   // the lines can be split over the items so that no item holds a Cooldown −s line with two Cooldown % lines:
   // an item with a Cooldown −s line (in its third slot) takes at most one Cooldown % normal line
@@ -1289,7 +1398,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
         for (const ob of orbs) {
           const go = ob ? { ...g } : g;
           if (ob) addOrb(go, ob, orbVal(ob, rolls.orb));
-          const v = dps(unit, level, go, target, ctx);
+          const v = dps(unit, level, go, target, ctx, undefined, objective);
           if (v > bestV) {
             bestV = v;
             best = { lines: ln, specials: sp, runes: runesSel, orb: ob };
@@ -1301,8 +1410,9 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
     for (const rs of multisets(c.runes, c.nRunes)) {
       if (rs.some((r) => r !== 'PoisonStackRune' && count(rs, r) > 2
         && ITEMSTATS[ITEMS[r].AbleStat.Stat]?.Duplication === 'FALSE')) continue;
+      if (rs.some((r) => WEAPON_ONLY_RUNES.has(r) && count(rs, r) > 1)) continue;
       for (const ob of orbs) {
-        const v = dps(unit, level, gearDict(ln, sp, rs, ob, rolls), target, ctx);
+        const v = dps(unit, level, gearDict(ln, sp, rs, ob, rolls), target, ctx, undefined, objective);
         if (v > bestV) {
           bestV = v;
           best = { lines: ln, specials: sp, runes: rs, orb: ob };
@@ -1339,8 +1449,8 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
     const both = [...ln, ...sp];
     return !both.some((x) => count(both, x) > 2 * N_ITEMS);
   };
-  const runesOk = (rs: string[]) => !rs.some((r) => r !== 'PoisonStackRune' && count(rs, r) > 2
-    && ITEMSTATS[ITEMS[r].AbleStat.Stat]?.Duplication === 'FALSE');
+  const runesOk = (rs: string[]) => !rs.some((r) => (r !== 'PoisonStackRune' && count(rs, r) > 2
+    && ITEMSTATS[ITEMS[r].AbleStat.Stat]?.Duplication === 'FALSE') || (WEAPON_ONLY_RUNES.has(r) && count(rs, r) > 1));
   const groups = (['lines', 'specials', 'runes'] as Group[]).filter((grp) => best![grp].length);
   for (let pass = 0; pass < 20; pass++) {
     const from = best!;
@@ -1356,7 +1466,7 @@ export function optimize(unit: Unit, level: number, target: Target, ctx: Ctx, ro
       for (const ob of orbs) {
         const go = ob ? { ...g } : g;
         if (ob) addOrb(go, ob, orbVal(ob, rolls.orb));
-        const v = dps(unit, level, go, target, ctx);
+        const v = dps(unit, level, go, target, ctx, undefined, objective);
         if (v > bestV * (1 + 1e-12)) {
           bestV = v;
           best = { ...s1, orb: ob };

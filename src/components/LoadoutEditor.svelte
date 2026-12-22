@@ -2,7 +2,7 @@
   import { TA_WEAPONS } from '../model/model';
   import { TREASURES } from '../model/data';
   import {
-    candidates, duplicateLine, lineRangeDisplay, markLine, markOrb, markRune, orbRangeDisplay, rowOptions, runeRangeDisplay,
+    candidates, duplicateLine, lineRangeDisplay, markLine, markOrb, markRune, runeOptions, orbRangeDisplay, rowOptions, runeRangeDisplay,
     runeStat, shapeOf, statUnit, unitFor, type Loadout, type Mark, type ValueUnit,
   } from '../app/loadout';
   import { orbName, runeName, statName, weaponName } from '../app/names';
@@ -27,7 +27,7 @@
 
   /** Per item: the visible line and rune rows with their options and validation marks. */
   const rows: Row[][] = $derived(
-    loadout.items.map((item) => [
+    loadout.items.map((item, i) => [
       ...item.lines.slice(0, shape.lines).map((e, row): Row => {
         const u = statUnit(e.stat || 'DamagePercent');
         return {
@@ -40,7 +40,7 @@
       ...item.runes.slice(0, shape.runes).map((e, k): Row => {
         const u = e.rune ? statUnit(runeStat(e.rune)) : 'pct';
         return {
-          kind: 'rune', idx: k, options: c.runes, red: [], mark: markRune(c, e), unit: u,
+          kind: 'rune', idx: k, options: runeOptions(c, i), red: [], mark: markRune(c, e, i), unit: u,
           range: e.rune ? fmtRange(runeRangeDisplay(e.rune), u) : '', placeholder: 'Rune…',
         };
       }),

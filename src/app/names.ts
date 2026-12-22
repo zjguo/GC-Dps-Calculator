@@ -26,10 +26,10 @@ const KIND_ORDER: UnitKind[] = ['TownArcher', 'Hero', 'Tower', 'Leader'];
 export const HIDDEN_UNITS = new Set([
   'ArchitectA2', 'ArchitectB2', 'ArchitectC2', 'CannoneerII', 'FammeSuccubus', 'CuteSuccubus', 'DarkHunter',
   'DarkSkeletonB', 'DarkSkeletonIII', 'DarkSkeletonCII', 'DarkRanger', 'DeepAssassin', 'ElizabethIIA', 'ElizabethIIB',
-  'IceWindy', 'FireWindy', 'FlameOgre', 'GiantOgre', 'GoblinRedII', 'GoblinDr', 'HalfElfII', 'RogueIII', 'DarkRogueII',
+  'IceWindy', 'FireWindy', 'FlameOgre', 'GiantOgre', 'GoblinDr', 'HalfElfII', 'RogueIII',
   'VenomVoodoo', 'StingVoodooII', 'StunZeus2', 'Sniper', 'TrapAssassin', 'WhiteElf',
-  'PoseidonAII', 'PoseidonBII', 'RocketManII',
-  'DarkLightningSorcerer', 'IgnisIIIA', 'IgnisIIIB', 'TinkerIIIA', 'TinkerIIIB', 'DarkSorceressIII',
+  'PoseidonAII', 'RocketManII', 'MechanicRambo',
+  'DarkLightningSorcerer', 'IgnisIIIA', 'IgnisIIIB', 'TinkerIIIB',
   // active or auto skill with no damage modelled
   'DarkIceWizard', 'DarkIceSorcerer', 'ThornWormII',
 ]);

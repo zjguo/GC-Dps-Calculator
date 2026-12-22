@@ -27,6 +27,7 @@
     team: ['pwCooldown', 'sharedSand', 'saraQuickPoison', 'darkSkeletonCooldown', 'stoneCooldown', 'edwardFieldMastery', 'solarFireCritChance', 'thorChainMastery', 'teamArcherTrio'],
     archer: ['archerCount', 'costumeLevel'],
     castle: ['castleBase'],
+    advanced: ['monsterDensity'],
   };
   function reset(group: string) {
     for (const k of GROUPS[group]) (app.s.settings as unknown as Record<string, unknown>)[k] = structuredClone(DEFAULTS[k]);
@@ -149,6 +150,16 @@
         <input id="ac" type="number" min="1" value={s.archerCount} onchange={(e) => (app.s.settings.archerCount = num(e, DEFAULTS.archerCount, 1))} />
         <label for="cl">Costume level</label>
         <input id="cl" type="number" min="1" max="6" value={s.costumeLevel} onchange={(e) => (app.s.settings.costumeLevel = num(e, DEFAULTS.costumeLevel, 1, 6))} />
+      </div>
+    </details>
+
+    <details>
+      <summary>Advanced <button class="reset ghost small" onclick={(e) => { e.preventDefault(); reset('advanced'); }}>Reset</button></summary>
+      <div class="grid">
+        <label for="md">Monster density
+          <span class="muted small hint">Monsters per square unit of the lane, used for Area DPS</span></label>
+        <input id="md" type="number" min="0" step="0.1" value={s.monsterDensity}
+          onchange={(e) => (app.s.settings.monsterDensity = num(e, DEFAULTS.monsterDensity, 0))} />
       </div>
     </details>
   </div>

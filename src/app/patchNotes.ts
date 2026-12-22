@@ -1,7 +1,29 @@
 /** Release notes, newest first. The first entry's version is the app version shown in the footer. */
-export interface Release { version: string; notes: string[] }
+export interface Release { version: string; notes: (string | NoteGroup)[] }
+/** Notes under their own heading. */
+export interface NoteGroup { title: string; notes: string[] }
 
 export const RELEASES: Release[] = [
+  {
+    version: '1.4.0',
+    notes: [
+      {
+        title: 'Units',
+        notes: [
+          'Added heroes: Tinker (left), Ice Sorceress (blizzard), Dark Rogue (right), Poseidon (water spear) and Goblin (TNT portal)',
+          'Renamed units',
+        ],
+      },
+      {
+        title: 'Area DPS',
+        notes: [
+          'New Area DPS row in Results for units with an area skill',
+          'For those units, Optimal now finds the gear with the highest Area DPS, and % of Optimal compares Area DPS.',
+          'New Advanced section in Settings with the monster density (1.5 by default).',
+        ],
+      },
+    ],
+  },
   {
     version: '1.3.2',
     notes: [
