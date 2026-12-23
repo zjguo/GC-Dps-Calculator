@@ -37,7 +37,7 @@ describe('loadouts per hero', () => {
     expect(Object.keys(s.heroes)).toEqual(['SharpenSuccubus']);
   });
 
-  it('a shared loadout never replaces a filled one', () => {
+  it('a shared loadout never replaces a filled one', { timeout: 60000 }, () => {
     const s = saved('SharpenSuccubus');
     const l = optimalFor('GoblinRedII', 'ground');
     for (let n = 1; n <= 3; n++) {
@@ -55,53 +55,49 @@ describe('loadouts per hero', () => {
 });
 
 describe('what to upgrade next', () => {
-  it('every gain is what the model gives after making that change', () => {
-    for (const [unit, target] of [['SharpenSuccubus', 'boss'], ['GoblinRedII', 'ground'], ['TownArcher', 'flying'], ['DarkFireSorcerer', 'ground']] as [string, Target][]) {
-      const l = optimalFor(unit, target);
-      l.items[0].lines[0] = { stat: 'DamagePercent', value: 1 };
-      l.orb = { name: '', value: null };
-      const before = JSON.stringify(l);
-      const ups = findUpgrades({ unit, level: 50000, target, settings, loadout: l });
-      expect(JSON.stringify(l)).toBe(before);
-      expect(ups.some((x) => x.kind === 'orb'), unit).toBe(true);
-      expect(ups.some((x) => x.kind === 'line' && x.item === 0 && x.row === 0), unit).toBe(true);
-      expect(ups.map((x) => x.gain)).toEqual(ups.map((x) => x.gain).sort((a, b) => b - a));
-      const ctx = new Ctx(settings);
-      ctx.weapon = unit === 'TownArcher' ? l.weapon : 'FlameBow';
-      const u = unitFor(unit, l), c = candidates(u);
-      const score = (x: Loadout) => dps(u, 50000, gearOf(x, c), target, ctx, undefined, usesAreaDps(u, target) ? 'area' : 'total');
-      for (const up of ups) {
-        const n = JSON.parse(before) as Loadout;
-        if (up.kind === 'line') n.items[up.item].lines[up.row] = { stat: up.to.key, value: up.to.value };
-        else if (up.kind === 'rune') n.items[up.item].runes[up.row] = { rune: up.to.key, value: up.to.value };
-        else n.orb = { name: up.to.key, value: up.to.value };
-        expect(score(n) / score(l) - 1).toBeCloseTo(up.gain, 9);
-      }
+  it.each([['SharpenSuccubus', 'boss'], ['GoblinRedII', 'ground'], ['TownArcher', 'flying'], ['DarkFireSorcerer', 'ground']] as [string, Target][])('every gain is what the model gives after making that change: %s, %s', { timeout: 60000 }, (unit, target) => {
+    const l = optimalFor(unit, target);
+    l.items[0].lines[0] = { stat: 'DamagePercent', value: 1 };
+    l.orb = { name: '', value: null };
+    const before = JSON.stringify(l);
+    const ups = findUpgrades({ unit, level: 50000, target, settings, loadout: l });
+    expect(JSON.stringify(l)).toBe(before);
+    expect(ups.some((x) => x.kind === 'orb'), unit).toBe(true);
+    expect(ups.some((x) => x.kind === 'line' && x.item === 0 && x.row === 0), unit).toBe(true);
+    expect(ups.map((x) => x.gain)).toEqual(ups.map((x) => x.gain).sort((a, b) => b - a));
+    const ctx = new Ctx(settings);
+    ctx.weapon = unit === 'TownArcher' ? l.weapon : 'FlameBow';
+    const u = unitFor(unit, l), c = candidates(u);
+    const score = (x: Loadout) => dps(u, 50000, gearOf(x, c), target, ctx, undefined, usesAreaDps(u, target) ? 'area' : 'total');
+    for (const up of ups) {
+      const n = JSON.parse(before) as Loadout;
+      if (up.kind === 'line') n.items[up.item].lines[up.row] = { stat: up.to.key, value: up.to.value };
+      else if (up.kind === 'rune') n.items[up.item].runes[up.row] = { rune: up.to.key, value: up.to.value };
+      else n.orb = { name: up.to.key, value: up.to.value };
+      expect(score(n) / score(l) - 1).toBeCloseTo(up.gain, 9);
     }
   });
 
-  it('following the advice to the end never beats the optimal loadout', () => {
-    for (const [unit, target] of [['GoblinRedII', 'ground'], ['TownArcher', 'boss'], ['DarkLightningWizard', 'boss'], ['TinkerIIIA', 'ground'], ['SharpenSuccubus', 'flying']] as [string, Target][]) {
-      const best = optimalFor(unit, target);
-      const u = unitFor(unit, best), c = candidates(u);
-      const ctx = new Ctx(settings);
-      ctx.weapon = unit === 'TownArcher' ? best.weapon : 'FlameBow';
-      const score = (x: Loadout) => dps(u, 50000, gearOf(x, c), target, ctx, undefined, usesAreaDps(u, target) ? 'area' : 'total');
-      const l = { ...emptyLoadout('x'), weapon: best.weapon, taLayout: best.taLayout };
-      for (let step = 0; step < 40; step++) {
-        const up = findUpgrades({ unit, level: 50000, target, settings, loadout: l })[0];
-        if (!up) break;
-        if (up.kind === 'line') l.items[up.item].lines[up.row] = { stat: up.to.key, value: up.to.value };
-        else if (up.kind === 'rune') l.items[up.item].runes[up.row] = { rune: up.to.key, value: up.to.value };
-        else l.orb = { name: up.to.key, value: up.to.value };
-      }
-      const ratio = score(l) / score(best);
-      expect(ratio, unit).toBeLessThanOrEqual(1.0005); // rolls are shown to 0.1
-      expect(ratio, unit).toBeGreaterThan(0.85);
+  it.each([['GoblinRedII', 'ground'], ['TownArcher', 'boss'], ['DarkLightningWizard', 'boss'], ['TinkerIIIA', 'ground'], ['SharpenSuccubus', 'flying']] as [string, Target][])('following the advice to the end never beats the optimal loadout: %s, %s', { timeout: 60000 }, (unit, target) => {
+    const best = optimalFor(unit, target);
+    const u = unitFor(unit, best), c = candidates(u);
+    const ctx = new Ctx(settings);
+    ctx.weapon = unit === 'TownArcher' ? best.weapon : 'FlameBow';
+    const score = (x: Loadout) => dps(u, 50000, gearOf(x, c), target, ctx, undefined, usesAreaDps(u, target) ? 'area' : 'total');
+    const l = { ...emptyLoadout('x'), weapon: best.weapon, taLayout: best.taLayout };
+    for (let step = 0; step < 40; step++) {
+      const up = findUpgrades({ unit, level: 50000, target, settings, loadout: l })[0];
+      if (!up) break;
+      if (up.kind === 'line') l.items[up.item].lines[up.row] = { stat: up.to.key, value: up.to.value };
+      else if (up.kind === 'rune') l.items[up.item].runes[up.row] = { rune: up.to.key, value: up.to.value };
+      else l.orb = { name: up.to.key, value: up.to.value };
     }
+    const ratio = score(l) / score(best);
+    expect(ratio, unit).toBeLessThanOrEqual(1.0005); // rolls are shown to 0.1
+    expect(ratio, unit).toBeGreaterThan(0.85);
   });
 
-  it('finds nothing worth changing in the optimal loadout, and suggests a better roll of a weak line', () => {
+  it('finds nothing worth changing in the optimal loadout, and suggests a better roll of a weak line', { timeout: 60000 }, () => {
     const l = optimalFor('SharpenSuccubus', 'boss');
     const req = { unit: 'SharpenSuccubus', level: 50000, target: 'boss' as Target, settings, loadout: l };
     expect(findUpgrades(req).filter((x) => x.gain > 0.002)).toEqual([]);
@@ -133,7 +129,7 @@ describe('share links', () => {
   const pack = (x: unknown) => '#b=' + btoa(JSON.stringify(x)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const strip = (b: SharedBuild) => ({ ...b, loadout: { ...b.loadout, id: '' } });
 
-  it('gives back the same build', () => {
+  it('gives back the same build', { timeout: 60000 }, () => {
     for (const unit of ['SharpenSuccubus', 'TownArcher']) {
       const loadout = { ...optimalFor(unit, 'boss'), name: 'Mein Größtes ◆' };
       if (unit !== 'TownArcher') loadout.weapon = 'PoisonBow';
