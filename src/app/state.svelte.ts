@@ -7,28 +7,71 @@ import {
 } from './loadout';
 import { getCtx, type OptimalRequest, type OptimalResult } from './optimal';
 import { sourceName, UNIT_LIST } from './names';
+import { decodeBuild, encodeBuild, isShareHash, type SharedBuild } from './share';
+import { findUpgrades, type Upgrade } from './upgrades';
 
 const KEY = 'gc-dps-calculator/v1';
 export const MAX_LOADOUTS = 3;
 export const OPTIMAL = 'optimal';
 
-interface Saved {
-  unit: string;
+/** What each hero keeps for itself. */
+interface HeroState {
   level: number;
-  flying: boolean;
-  boss: boolean;
-  settings: Settings;
   loadouts: Loadout[];
   active: string;
   rollSource: string; // 'auto' | 'max' | loadout id
+}
+
+/** The selected hero's own state sits at the top level; `heroes` holds the other heroes' until they are picked again. */
+export interface Saved extends HeroState {
+  unit: string;
+  flying: boolean;
+  boss: boolean;
+  settings: Settings;
+  heroes: Record<string, HeroState>;
   excludeOrbs: string[]; // orbs the Optimal search leaves out
 }
 
-function initial(): Saved {
+function newHero(level: number): HeroState {
   const l = emptyLoadout('Loadout 1');
+  return { level, loadouts: [l], active: l.id, rollSource: 'auto' };
+}
+
+/** Swap the selected hero for another one, putting the old one's loadouts away. A hero seen for the first time starts empty. */
+export function switchHero(s: Saved, unit: string): void {
+  if (unit === s.unit) return;
+  const next = s.heroes[unit] ?? newHero(s.level);
+  s.heroes[s.unit] = { level: s.level, loadouts: s.loadouts, active: s.active, rollSource: s.rollSource };
+  delete s.heroes[unit];
+  Object.assign(s, { unit, level: next.level, loadouts: next.loadouts, active: next.active, rollSource: next.rollSource });
+}
+
+const isBlank = (l: Loadout) => !l.orb.name && l.items.every((it) => it.lines.every((e) => !e.stat) && it.runes.every((e) => !e.rune));
+
+/** Whether a shared loadout still fits: a free tab, or an empty loadout to replace. */
+export function roomFor(s: Saved, unit: string): boolean {
+  const ls = (unit === s.unit ? s : s.heroes[unit])?.loadouts ?? [];
+  return ls.length < MAX_LOADOUTS || ls.some(isBlank);
+}
+
+/** Add a shared loadout to its hero and select it. Existing loadouts, the target and the settings stay as they are. */
+export function addShared(s: Saved, unit: string, level: number, loadout: Loadout): void {
+  if (!roomFor(s, unit)) return;
+  const known = unit === s.unit || Boolean(s.heroes[unit]);
+  switchHero(s, unit);
+  if (!known) s.level = level;
+  const l = cloneLoadout(loadout, loadout.name);
+  const blank = s.loadouts.findIndex(isBlank);
+  if (blank >= 0) s.loadouts[blank] = l;
+  else s.loadouts.push(l);
+  for (let n = 2; s.loadouts.some((x) => x !== l && x.id !== l.id && x.name === l.name); n++) l.name = `${loadout.name.slice(0, 19)} (${n})`;
+  s.active = l.id;
+}
+
+function initial(): Saved {
   return {
-    unit: DEFAULT_UNIT, level: DEFAULT_LEVEL, flying: DEFAULT_FLYING, boss: DEFAULT_BOSS,
-    settings: structuredClone(DEFAULTS), loadouts: [l], active: l.id, rollSource: 'auto', excludeOrbs: [],
+    unit: DEFAULT_UNIT, ...newHero(DEFAULT_LEVEL), flying: DEFAULT_FLYING, boss: DEFAULT_BOSS,
+    settings: structuredClone(DEFAULTS), heroes: {}, excludeOrbs: [],
   };
 }
 
@@ -53,6 +96,12 @@ function load(): Saved {
     if (old?.darkSkeleton === false && old.darkSkeletonCooldown === undefined) out.settings.darkSkeletonCooldown = 0;
     delete (out.settings as { darkSkeleton?: boolean }).darkSkeleton;
     if (!UNIT_LIST.some((u) => u.key === out.unit)) out.unit = base.unit;
+    // saves from before 1.5.0 had one set of loadouts for all heroes: the selected hero keeps it
+    const heroes = typeof s.heroes === 'object' && s.heroes ? s.heroes : {};
+    out.heroes = {};
+    for (const [k, h] of Object.entries(heroes)) {
+      if (k !== out.unit && UNIT_LIST.some((u) => u.key === k) && Array.isArray(h?.loadouts) && h.loadouts.length) out.heroes[k] = h;
+    }
     if (!Array.isArray(out.loadouts) || !out.loadouts.length) out.loadouts = base.loadouts;
     if (!Array.isArray(out.excludeOrbs)) out.excludeOrbs = [];
     out.loadouts = out.loadouts.slice(0, MAX_LOADOUTS);
@@ -73,8 +122,22 @@ export interface LoadoutResult {
   canHit: boolean;
 }
 
+/** The app showing a shared build: nothing is saved until it is kept. */
+function sharedState(b: SharedBuild): Saved {
+  return {
+    ...initial(), unit: b.unit, level: b.level, flying: b.flying, boss: b.boss, settings: b.settings,
+    loadouts: [b.loadout], active: b.loadout.id,
+  };
+}
+
 class AppState {
   s = $state<Saved>(load());
+  /** Showing a build from a share link; the player's own data waits untouched in localStorage. */
+  viewing = $state(false);
+  /** The page was opened with a share link that can't be read. */
+  badLink = $state(false);
+  /** Viewing: the player's own data has space for this hero's shared loadout. */
+  canKeep = $derived(this.viewing && roomFor(load(), this.s.unit));
   optimal = $state<{ result: OptimalResult | null; pending: boolean; error: string }>({ result: null, pending: true, error: '' });
 
   target: Target = $derived(this.s.flying && this.s.boss ? 'bossflying' : this.s.flying ? 'flying' : this.s.boss ? 'boss' : 'ground');
@@ -126,9 +189,73 @@ class AppState {
     return selectionToLoadout(r.sel, candidates(unitFor(this.s.unit, base)), this.rolls, base, this.optimalLabel);
   });
 
+  /** The loadout the player has open, or null on the Optimal tab. */
+  activeLoadout: Loadout | null = $derived(this.s.loadouts.find((l) => l.id === this.s.active) ?? null);
+
+  upgrades: Upgrade[] = $derived.by(() => {
+    const l = this.activeLoadout;
+    if (!l || isBlank(l)) return [];
+    return findUpgrades({
+      unit: this.s.unit, level: this.s.level, target: this.target, settings: $state.snapshot(this.s.settings) as Settings,
+      loadout: $state.snapshot(l) as Loadout, excludeOrbs: this.s.excludeOrbs,
+    });
+  });
+
   optimalDps = $derived(this.optimal.result ? this.optimal.result.dps * this.squad : 0);
 
   // ------------------------------------------------------------ actions
+  setUnit(unit: string): void {
+    if (unit === this.s.unit) return;
+    switchHero(this.s, unit);
+    this.optimal.result = null; // the last hero's optimal gear must not show or fill in here
+  }
+
+  /** A link to the open loadout (or the Optimal one) with the current target and settings. */
+  shareUrl(): string | null {
+    const l = this.activeLoadout ?? this.optimalLoadout;
+    if (!l) return null;
+    const s = $state.snapshot(this.s) as Saved;
+    return location.origin + location.pathname + encodeBuild({
+      unit: s.unit, level: s.level, flying: s.flying, boss: s.boss, settings: s.settings, loadout: $state.snapshot(l) as Loadout,
+    });
+  }
+
+  /** Open the share link in the address bar, if there is one. */
+  openLink(): void {
+    if (!isShareHash(location.hash)) return;
+    const b = decodeBuild(location.hash);
+    this.badLink = !b;
+    if (!b) return this.clearHash();
+    if (!this.viewing) this.save();
+    this.show(sharedState(b), true);
+  }
+
+  /** Back to the player's own data; with keep, the shared loadout comes along. */
+  leaveShared(keep: boolean): void {
+    if (!this.viewing) return;
+    const own = load();
+    const l = this.activeLoadout ?? this.s.loadouts[0];
+    if (keep) addShared(own, this.s.unit, this.s.level, $state.snapshot(l) as Loadout);
+    this.clearHash();
+    this.show(own, false);
+  }
+
+  private show(s: Saved, viewing: boolean): void {
+    this.viewing = viewing;
+    this.s = s;
+    this.optimal.result = null;
+  }
+
+  private clearHash(): void {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  private save(): void {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(this.s));
+    } catch { /* storage blocked or full: keep working without saving */ }
+  }
+
   addLoadout(): void {
     if (this.s.loadouts.length >= MAX_LOADOUTS) return;
     const cur = this.s.loadouts.find((l) => l.id === this.s.active) ?? this.s.loadouts[this.s.loadouts.length - 1];
@@ -169,6 +296,9 @@ class AppState {
 
   // ------------------------------------------------------------ persistence + optimal worker
   start(): () => void {
+    this.openLink();
+    const onHash = () => this.openLink();
+    window.addEventListener('hashchange', onHash);
     const worker = new Worker(new URL('./optimal.worker.ts', import.meta.url), { type: 'module' });
     let seq = 0;
     worker.onmessage = (e: MessageEvent<{ id: number; result?: OptimalResult | null; error?: string }>) => {
@@ -190,12 +320,14 @@ class AppState {
         return () => clearTimeout(t);
       });
       $effect(() => {
-        const snap = JSON.stringify(this.s);
-        const t = setTimeout(() => localStorage.setItem(KEY, snap), 300);
+        if (this.viewing) return;
+        JSON.stringify(this.s); // read everything, so any change saves
+        const t = setTimeout(() => this.save(), 300);
         return () => clearTimeout(t);
       });
     });
     return () => {
+      window.removeEventListener('hashchange', onHash);
       stopOptimal();
       worker.terminate();
     };

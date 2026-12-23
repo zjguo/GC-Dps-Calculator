@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app, MAX_LOADOUTS, OPTIMAL } from '../app/state.svelte';
+  import ShareButton from './ShareButton.svelte';
   import LoadoutEditor from './LoadoutEditor.svelte';
   import { candidates, unitFor } from '../app/loadout';
   import { orbName } from '../app/names';
@@ -42,6 +43,8 @@
         <button disabled={!app.optimalLoadout || app.s.loadouts.length >= MAX_LOADOUTS} onclick={() => app.copyOptimal()}>
           Copy to new loadout
         </button>
+        <span class="spacer"></span>
+        <ShareButton />
       </div>
       <div class="rolls">
         <label for="rollsrc" class="muted small">Roll quality from</label>
@@ -89,6 +92,7 @@
         {/if}
         <span class="spacer"></span>
         {#if activeResult && activeResult.missing && !isEmpty}<span class="muted small">{activeResult.missing}</span>{/if}
+        {#if !isEmpty}<ShareButton />{/if}
         <button class="ghost" onclick={() => app.removeLoadout(active.id)} aria-label="Delete loadout" title="Delete loadout">🗑</button>
       </div>
       {#if isEmpty}

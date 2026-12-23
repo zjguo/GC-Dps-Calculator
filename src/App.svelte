@@ -10,6 +10,8 @@
   import TutorialDialog from './components/TutorialDialog.svelte';
   import { APP_VERSION } from './app/patchNotes';
   import LoadoutsPanel from './components/LoadoutsPanel.svelte';
+  import UpgradesPanel from './components/UpgradesPanel.svelte';
+  import SharedBanner from './components/SharedBanner.svelte';
   import ResultsPanel from './components/ResultsPanel.svelte';
 
   let settings: SettingsDialog | undefined = $state();
@@ -17,7 +19,7 @@
   let tutorial: TutorialDialog | undefined = $state();
   onMount(() => {
     app.start();
-    if (FIRST_VISIT) tutorial?.open();
+    if (FIRST_VISIT && !app.viewing) tutorial?.open();
     return installFloatTips();
   });
 
@@ -34,10 +36,12 @@
   }
 </script>
 
+<SharedBanner />
+
 <header>
   <h1>GC DPS Calculator</h1>
   <div class="bar">
-    <UnitPicker bind:value={app.s.unit} />
+    <UnitPicker bind:value={() => app.s.unit, (u) => app.setUnit(u)} />
     <label class="level">
       <span class="muted small">Level</span>
       <input type="number" min="1" value={app.s.level} onchange={setLevel} aria-label="Unit level" />
@@ -68,7 +72,10 @@
 
 <main>
   <LoadoutsPanel />
-  <ResultsPanel />
+  <div class="side">
+    <ResultsPanel />
+    <UpgradesPanel />
+  </div>
 </main>
 
 <footer class="muted small">
@@ -101,6 +108,7 @@
     max-width: 1400px; margin: 0 auto; padding: 0.6rem 1rem;
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start;
   }
+  .side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
   footer { text-align: center; padding: 1rem 5.5rem; position: relative; }
   .credits { margin-top: 0.3rem; }
   .version { position: absolute; right: 1rem; bottom: 0.8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0.2rem 0.55rem; }

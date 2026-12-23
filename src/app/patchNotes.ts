@@ -5,6 +5,21 @@ export interface NoteGroup { title: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.5.0',
+    notes: [
+      {
+        title: 'QOL',
+        notes: [
+          'Each hero now keeps its own loadouts and level.',
+          'New "What to upgrade next" list',
+          'New Share button: copies a link to a loadout with its unit, level, target and settings',
+          'Picking a line, rune or orb now fills in its max roll',
+          'Goblin: only one TNT Damage rune per item can be picked',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.4.1',
     notes: [
       'Updated to Grow Castle 1.51.12',

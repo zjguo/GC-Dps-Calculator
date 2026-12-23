@@ -653,7 +653,7 @@ export function hasChainLightning(unit: Unit): boolean {
 }
 
 /** Most Chain red lines a unit can wear: one on the accessory, and one on a staff, hammer or bow weapon. */
-function maxChainLines(unit: Unit): number {
+export function maxChainLines(unit: Unit): number {
   return ['Staff', 'Hammer', 'Bow'].includes(unit.weaponSlot ?? '') ? 2 : 1;
 }
 

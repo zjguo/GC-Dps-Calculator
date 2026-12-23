@@ -2,7 +2,7 @@
   import { TA_WEAPONS } from '../model/model';
   import { TREASURES } from '../model/data';
   import {
-    candidates, duplicateLine, lineRangeDisplay, markLine, markOrb, markRune, runeOptions, orbRangeDisplay, rowOptions, runeRangeDisplay,
+    candidates, duplicateLine, duplicateRune, lineRangeDisplay, markLine, markOrb, markRune, runeOptions, orbRangeDisplay, rowOptions, runeRangeDisplay,
     runeStat, shapeOf, statUnit, unitFor, type Loadout, type Mark, type ValueUnit,
   } from '../app/loadout';
   import { orbName, runeName, statName, weaponName } from '../app/names';
@@ -40,7 +40,8 @@
       ...item.runes.slice(0, shape.runes).map((e, k): Row => {
         const u = e.rune ? statUnit(runeStat(e.rune)) : 'pct';
         return {
-          kind: 'rune', idx: k, options: runeOptions(c, i), red: [], mark: markRune(c, e, i), unit: u,
+          kind: 'rune', idx: k, options: runeOptions(c, i, k, item.runes.slice(0, shape.runes)), red: [], mark: markRune(c, e, i, k, item.runes), unit: u,
+          why: duplicateRune(k, item.runes) ? `Only one ${runeName(e.rune)} rune per item — not counted` : undefined,
           range: e.rune ? fmtRange(runeRangeDisplay(e.rune), u) : '', placeholder: 'Rune…',
         };
       }),
@@ -86,6 +87,8 @@
     {@render picker((r.kind === 'line' ? e.stat : e.rune) ?? '', r, `${slot} ${r.kind} ${r.idx + 1}`, (v) => {
       if (r.kind === 'line') e.stat = v;
       else e.rune = v;
+      // a new pick starts at its max roll
+      e.value = !v ? null : (r.kind === 'line' ? lineRangeDisplay(v) : runeRangeDisplay(v))[1];
     })}
     {@render valueInput(e.value, r.unit, r.mark, r.range, `${slot} ${r.kind} ${r.idx + 1} value`, (v) => (e.value = v))}
   </div>
@@ -130,7 +133,7 @@
     <div class="line">
       {@render picker(loadout.orb.name, {
         kind: 'line', idx: 0, options: c.orbs, red: [], mark: orbMark, unit: 'pct', range: '', placeholder: 'Orb…',
-      }, 'Orb', (v) => (loadout.orb.name = v))}
+      }, 'Orb', (v) => { loadout.orb.name = v; loadout.orb.value = v ? orbRangeDisplay(v)[1] : null; })}
       {@render valueInput(loadout.orb.value, 'pct', orbMark,
         loadout.orb.name ? fmtRange(orbRangeDisplay(loadout.orb.name), 'pct') : '', 'Orb value', (v) => (loadout.orb.value = v))}
     </div>

@@ -123,13 +123,26 @@ export function markLine(c: Candidates, shape: Shape, row: number, e: LineEntry,
   const [a, b] = lineRangeDisplay(e.stat);
   return e.value < a - 1e-9 || e.value > b + 1e-9 ? 'range' : 'ok';
 }
-/** Runes an item's rune row may hold: weapon-only runes (TNT Damage) on the weapon (item 0) only. */
-export function runeOptions(c: Candidates, item: number): string[] {
-  return item === 0 ? c.runes : c.runes.filter((r) => !WEAPON_ONLY_RUNES.has(r));
+/** Runes an item takes only one of, as the optimizer assumes (item data: TNTDamage Duplication FALSE). */
+const ONE_PER_ITEM_RUNES = new Set(['TNTDamageRune']);
+
+/** True for a repeat of a one-per-item rune: the first one counts, this one doesn't. */
+export function duplicateRune(row: number, runes: readonly RuneEntry[]): boolean {
+  const r = runes[row]?.rune;
+  return ONE_PER_ITEM_RUNES.has(r) && runes.slice(0, row).some((e) => e.rune === r);
 }
-export function markRune(c: Candidates, e: RuneEntry, item = 0): Mark {
+/**
+ * Runes an item's rune row may hold: weapon-only runes (TNT Damage) on the weapon (item 0) only, and no second
+ * one-per-item rune (the row's own rune stays listed). `runes` = the item's visible rune rows.
+ */
+export function runeOptions(c: Candidates, item: number, row = 0, runes: readonly RuneEntry[] = []): string[] {
+  const own = runes[row]?.rune;
+  return c.runes.filter((r) => (item === 0 || !WEAPON_ONLY_RUNES.has(r))
+    && (r === own || !ONE_PER_ITEM_RUNES.has(r) || !runes.some((e) => e.rune === r)));
+}
+export function markRune(c: Candidates, e: RuneEntry, item = 0, row = 0, runes: readonly RuneEntry[] = []): Mark {
   if (!e.rune) return 'ok';
-  if (!runeOptions(c, item).includes(e.rune)) return 'invalid';
+  if (!runeOptions(c, item).includes(e.rune) || duplicateRune(row, runes)) return 'invalid';
   if (e.value === null) return 'ok';
   const [a, b] = runeRangeDisplay(e.rune);
   return e.value < a - 1e-9 || e.value > b + 1e-9 ? 'range' : 'ok';
@@ -156,8 +169,8 @@ export function gearPartsOf(l: Loadout, c: Candidates, unit?: Unit): GearPart[] 
         lines[e.stat] = (lines[e.stat] ?? 0) + toModel(statUnit(e.stat), e.value);
       }
     });
-    for (const e of item.runes.slice(0, shape.runes)) {
-      if (e.rune && e.value !== null && markRune(c, e, i) !== 'invalid') {
+    for (const [row, e] of item.runes.slice(0, shape.runes).entries()) {
+      if (e.rune && e.value !== null && markRune(c, e, i, row, item.runes) !== 'invalid') {
         const st = runeStat(e.rune);
         runes[st] = (runes[st] ?? 0) + toModel(statUnit(st), e.value);
       }
@@ -212,8 +225,8 @@ export function rollsOf(l: Loadout, c: Candidates, fallback: Rolls): Rolls {
       const [a, b] = lineRange(e.stat);
       if (b > a) pos.line.push(clamp01((toModel(statUnit(e.stat), e.value) - a) / (b - a)));
     });
-    for (const e of it.runes.slice(0, shape.runes)) {
-      if (!e.rune || e.value === null || markRune(c, e, i) === 'invalid') continue;
+    for (const [row, e] of it.runes.slice(0, shape.runes).entries()) {
+      if (!e.rune || e.value === null || markRune(c, e, i, row, it.runes) === 'invalid') continue;
       const [a, b] = runeRange(e.rune);
       if (b > a) pos.rune.push(clamp01((toModel(statUnit(runeStat(e.rune)), e.value) - a) / (b - a)));
     }
