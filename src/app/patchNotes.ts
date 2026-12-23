@@ -5,6 +5,14 @@ export interface NoteGroup { title: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.4.1',
+    notes: [
+      'Updated to Grow Castle 1.51.12',
+      'Added a short tutorial for first time users',
+      'Added credits',
+    ],
+  },
+  {
     version: '1.4.0',
     notes: [
       {

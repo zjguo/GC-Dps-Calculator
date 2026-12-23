@@ -32,6 +32,15 @@ function initial(): Saved {
   };
 }
 
+/** Nothing saved in this browser yet. Read once at start, before the first save. */
+export const FIRST_VISIT = (() => {
+  try {
+    return localStorage.getItem(KEY) === null;
+  } catch {
+    return false;
+  }
+})();
+
 function load(): Saved {
   const base = initial();
   try {

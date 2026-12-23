@@ -1,4 +1,4 @@
-// Game data tables (Grow Castle 1.51.11). Typed loosely: the model reads them like the game does.
+// Game data tables (extracted from Grow Castle 1.51.11, not yet compared with 1.51.12). Typed loosely: the model reads them like the game does.
 import unitsJson from '../data/units.json';
 import skillsJson from '../data/skills.json';
 import orbsJson from '../data/orbs.json';
@@ -24,4 +24,4 @@ export const TREE: any = passiveTreeJson;
 export const WEAPONS: Table = weaponsJson as Table;
 export const COLONIES: Table = coloniesJson as Table;
 
-export const DATA_VERSION = '1.51.11';
+export const DATA_VERSION = '1.51.12';
