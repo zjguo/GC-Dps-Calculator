@@ -54,3 +54,7 @@ Pushing to `main` runs the tests and publishes `dist/` to GitHub Pages (`.github
 ### Updating the model
 
 Change `src/model/model.ts`. `npm test` compares it with `tests/fixtures/` (924 DPS cases, and every third of the 231 optimizer runs, over 70 units and three settings sets); `npm run test:full` checks all 231 optimizer runs. When a change is meant to alter results, update the expected values in `tests/fixtures/` in the same commit.
+
+## License
+
+The source code is under the [MIT License](LICENSE). Grow Castle game data (`src/data/`), names and other Grow Castle content belong to Raongames and are not covered by it. This is an unofficial fan tool, not affiliated with or endorsed by Raongames.

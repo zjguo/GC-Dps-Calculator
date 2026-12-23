@@ -5,6 +5,13 @@ export interface NoteGroup { title: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.5.1',
+    notes: [
+      'Links to the site now show a preview card (title, description and image) when shared on Discord, Reddit and other apps',
+      'Clearer page title and description in search results',
+    ],
+  },
+  {
     version: '1.5.0',
     notes: [
       {

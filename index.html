@@ -4,12 +4,64 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="google-site-verification" content="O3Izw8cCcdt8jgmHXh4jctqsPKX8CaKYIDcdULmStZ4" />
-    <meta name="description" content="Compare Grow Castle gear loadouts against the optimal items, runes and orb for a unit." />
+    <meta name="description" content="Free Grow Castle DPS calculator. Compare your hero, tower and town archer gear and find the optimal items, runes and orb for any unit, level and target." />
+    <link rel="canonical" href="https://zjguo.github.io/GC-Dps-Calculator/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="GC DPS Calculator" />
+    <meta property="og:title" content="Grow Castle DPS Calculator – Hero, Tower &amp; Town Archer Gear Optimizer" />
+    <meta property="og:description" content="Free Grow Castle DPS calculator. Compare your hero, tower and town archer gear and find the optimal items, runes and orb for any unit, level and target." />
+    <meta property="og:url" content="https://zjguo.github.io/GC-Dps-Calculator/" />
+    <meta property="og:image" content="https://zjguo.github.io/GC-Dps-Calculator/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Grow Castle DPS Calculator" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Grow Castle DPS Calculator – Hero, Tower &amp; Town Archer Gear Optimizer" />
+    <meta name="twitter:description" content="Free Grow Castle DPS calculator. Compare your hero, tower and town archer gear and find the optimal items, runes and orb for any unit, level and target." />
+    <meta name="twitter:image" content="https://zjguo.github.io/GC-Dps-Calculator/og-image.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Grow Castle DPS Calculator",
+        "alternateName": "GC DPS Calculator",
+        "url": "https://zjguo.github.io/GC-Dps-Calculator/",
+        "description": "Free Grow Castle DPS calculator. Compare your hero, tower and town archer gear and find the optimal items, runes and orb for any unit, level and target.",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any (web browser)",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "about": { "@type": "VideoGame", "name": "Grow Castle" }
+      }
+    </script>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23e07a2c'/%3E%3Cpath d='M8 22V12l4 4 4-6 4 6 4-4v10z' fill='%2316140f'/%3E%3C/svg%3E" />
-    <title>GC DPS Calculator</title>
+    <title>Grow Castle DPS Calculator – Hero, Tower &amp; Town Archer Gear Optimizer</title>
+    <style>
+      /* until the app's own styles load: same dark theme, so the plain description doesn't flash white */
+      html { background: #16140f; color: #ece4d4; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+      .seo { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #a89c86; }
+      .seo h1, .seo h2 { color: #ece4d4; }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!-- Shown until the app loads (and to search engines reading the plain page); the app replaces it. -->
+      <main class="seo">
+        <h1>Grow Castle DPS Calculator</h1>
+        <p>
+          A free, unofficial damage calculator for Grow Castle. Enter your hero, tower or town archer gear and compare
+          your loadouts against the optimal items, runes and orb for any unit, level and target.
+        </p>
+        <h2>What it calculates</h2>
+        <ul>
+          <li>DPS for heroes, towers, leaders and town archers, including skill damage, area skill damage and poison</li>
+          <li>The optimal item lines, red lines, runes and orb for your unit, level and target (ground, flying, boss)</li>
+          <li>Crit chance, crit damage, attack speed and damage bonuses, with a breakdown of every source</li>
+          <li>Account settings: treasures, player skills, guild, colonies, castle base, passive tree and team buffs</li>
+        </ul>
+        <noscript><p>This calculator needs JavaScript to run.</p></noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
