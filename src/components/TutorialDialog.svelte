@@ -7,7 +7,7 @@
 
 <dialog bind:this={dialog} onclick={(e) => e.target === dialog && dialog?.close()} aria-label="Tutorial">
   <div class="body">
-    <p>First time? Make sure your settings matches your account! Pick a character at the top left and see how good your items really are!</p>
+    <p>First time? Make sure your settings match your account! Pick a character at the top left and see how good your items really are!</p>
     <button onclick={() => dialog?.close()}>Got it</button>
   </div>
 </dialog>
