@@ -5,6 +5,12 @@ export interface NoteGroup { title: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.5.2',
+    notes: [
+      "Fixed a bug where Sara didn't count her own Quick Poison if the setting wasn't on.",
+    ],
+  },
+  {
     version: '1.5.1',
     notes: [
       'Links to the site now show a preview card (title, description and image) when shared on Discord, Reddit and other apps',

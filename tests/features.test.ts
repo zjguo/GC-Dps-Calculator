@@ -161,3 +161,23 @@ describe('share links', () => {
     expect('nope' in b.settings).toBe(false);
   });
 });
+
+describe('Quick Poison', () => {
+  const instant = (unit: string, saraQuickPoison: boolean) => {
+    const ctx = new Ctx({ ...settings, saraQuickPoison });
+    const u = unitFor(unit);
+    const out: { b?: { poisonInstant: number | null } } = {};
+    const r = dps(u, 50000, gearOf(emptyLoadout('x'), candidates(u)), 'boss', ctx, out as never);
+    return { dps: r, instant: out.b!.poisonInstant };
+  };
+
+  it('Sara always has her own, whatever the leader setting', () => {
+    expect(instant('Sara', false)).toEqual(instant('Sara', true));
+    expect(instant('Sara', false).instant).toBeCloseTo(0.6);
+  });
+
+  it('other poison units get it only with Sara equipped as leader', () => {
+    expect(instant('SharpenSuccubus', true).instant).toBeCloseTo(0.6);
+    expect(instant('SharpenSuccubus', false).instant).toBeCloseTo(0.3);
+  });
+});

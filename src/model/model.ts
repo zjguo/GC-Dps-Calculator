@@ -110,6 +110,11 @@ function solarCc(ctx: Ctx, unit: Unit): number {
   return unit.name === 'Solar' ? skillMax('FireCritChance') : ctx.solarFireCc;
 }
 
+/** Quick Poison: Sara's passive raises the instant poison share of every poison attack while she leads; Sara always has her own. */
+function quickPoison(ctx: Ctx, unit: Unit): number {
+  return unit.passives.includes('QuickPoison') ? skillMax('QuickPoison') : ctx.quickPoison;
+}
+
 export function skillMax(name: string, field = 'MaxValue'): number {
   const d = SKILLS[name] ?? {};
   const alt = field.replace('Max', 'Base');
@@ -1130,10 +1135,11 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
   let poisonDot: number | null = null;
   const st = archer ? 0 : g('PoisonStack');
   const direct = basic + act - worm - multi; // to the main target
+  const qp = quickPoison(ctx, unit);
   let multiPoison = 0.0; // poison on the other enemies
   if (el === 'Poison' && ctx.telem(el, 'Poison') > 0) {
     const k = ctx.telem(el, 'PoisonDoT') + ctx.t('PoisonDamagePerBoost') * st;
-    const r = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.t('PoisonInstantDamagePerBoost') * st + ctx.quickPoison));
+    const r = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.t('PoisonInstantDamagePerBoost') * st + qp));
     const poisonOn = (d: number) => k * (r * d + (1 - r) * Math.min(d, hit / POISON_DOT_TIME)); // on one enemy hit for d DPS
     poison = poisonOn(direct);
     multiPoison = multi ? multiEnemies * poisonOn(multi / multiEnemies) : 0;
@@ -1142,7 +1148,7 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
     if (worm) {
       // the Small Worm's poison gets no Poison Power: base damage over time and base share dealt at once only
       const k0 = ctx.telem(el, 'PoisonDoT');
-      const r0 = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.quickPoison));
+      const r0 = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + qp));
       const wp = k0 * (r0 * worm + (1 - r0) * Math.min(worm, wormHit / POISON_DOT_TIME));
       if (wp) addPart(() => ({ label: 'Small Worm poison (no Poison Power)', value: wp }));
       act += wp;
@@ -1152,7 +1158,7 @@ function dpsAt(unit: Unit, level: number, gear: Gear, target: Target, ctx: Ctx, 
     const bow = ctx.treasure('ArcherPoisonDamage') * atk * (1 + inc + boss + fly) * more * blessed
       * (1 + ctx.t('PoisonDamagePerBoost') * st);
     const n = direct / hit;
-    const r = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + ctx.quickPoison));
+    const r = Math.min(1.0, Math.max(0.0, ctx.t('PoisonInstantDamage') + qp));
     if (el === 'Poison' && ctx.telem(el, 'Poison') > 0) {
       poison += bow * pr * n;
     } else {
