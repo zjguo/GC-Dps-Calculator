@@ -9,6 +9,8 @@
   import PatchNotesDialog from './components/PatchNotesDialog.svelte';
   import TutorialDialog from './components/TutorialDialog.svelte';
   import { APP_VERSION } from './app/patchNotes';
+  import { formatGold, goldToLevel, levelForGold, parseGold } from './app/gold';
+  import { UNIT_LIST } from './app/names';
   import LoadoutsPanel from './components/LoadoutsPanel.svelte';
   import UpgradesPanel from './components/UpgradesPanel.svelte';
   import SharedBanner from './components/SharedBanner.svelte';
@@ -30,6 +32,26 @@
     const v = (e.currentTarget as HTMLInputElement).valueAsNumber;
     if (Number.isFinite(v) && v >= 1) app.s.level = Math.round(v);
   }
+
+  // Gold mode: the box takes the gold spent upgrading the unit from level 1, and the level follows from it.
+  const kind = $derived(UNIT_LIST.find((u) => u.key === app.s.unit)?.kind ?? 'Hero');
+  const levelGold = $derived(goldToLevel(kind, app.s.level));
+  /** What the player typed, shown until the unit or level changes some other way. */
+  let typed = $state<{ unit: string; level: number; text: string } | null>(null);
+  const goldText = $derived(
+    typed && typed.unit === app.s.unit && typed.level === app.s.level ? typed.text : formatGold(levelGold),
+  );
+  function setGold(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const g = parseGold(input.value);
+    if (!Number.isFinite(g) || g < 0) {
+      input.value = goldText;
+      return;
+    }
+    app.s.level = levelForGold(kind, g);
+    typed = { unit: app.s.unit, level: app.s.level, text: input.value.trim() };
+  }
+  const intFmt = new Intl.NumberFormat('en-US');
   function setResist(e: Event) {
     const v = (e.currentTarget as HTMLInputElement).valueAsNumber;
     app.s.settings.resist = Number.isFinite(v) ? Math.max(0, v) : DEFAULTS.resist;
@@ -42,10 +64,23 @@
   <h1>GC DPS Calculator</h1>
   <div class="bar">
     <UnitPicker bind:value={() => app.s.unit, (u) => app.setUnit(u)} />
-    <label class="level">
-      <span class="muted small">Level</span>
-      <input type="number" min="1" value={app.s.level} onchange={setLevel} aria-label="Unit level" />
-    </label>
+    <div class="level">
+      <div class="by" role="group" aria-label="Enter the unit's level or its upgrade gold">
+        <button type="button" class={{ on: app.s.levelBy === 'level' }} aria-pressed={app.s.levelBy === 'level'}
+          onclick={() => (app.s.levelBy = 'level')}>Level</button>
+        <button type="button" class={{ on: app.s.levelBy === 'gold' }} aria-pressed={app.s.levelBy === 'gold'}
+          onclick={() => (app.s.levelBy = 'gold')}
+          title="Total gold spent upgrading the unit from level 1; the level it reaches is used">Gold</button>
+      </div>
+      {#if app.s.levelBy === 'gold'}
+        <input class="gold" type="text" inputmode="decimal" value={goldText} onchange={setGold}
+          aria-label="Upgrade gold spent" title="Gold spent upgrading from level 1, e.g. 6.25T, 1.5e12 or 1,000,000" />
+        <span class="muted small">Level {intFmt.format(app.s.level)}</span>
+      {:else}
+        <input type="number" min="1" value={app.s.level} onchange={setLevel} aria-label="Unit level" />
+        <span class="muted small" title="Total gold to upgrade from level 1 to this level">{formatGold(levelGold)} gold</span>
+      {/if}
+    </div>
     <button class="settings" onclick={() => settings?.open()}>⚙ Settings</button>
   </div>
   <fieldset class="target">
@@ -94,6 +129,9 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
   .level { display: flex; align-items: center; gap: 0.4rem; }
   .level input { width: 7rem; }
+  .by { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .by button { border: none; border-radius: 0; padding: 0.25rem 0.6rem; background: transparent; color: var(--muted); }
+  .by button.on { background: var(--line); color: var(--text); }
   .target {
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem;
     border: none; margin: 0.6rem 0 0; padding: 0;

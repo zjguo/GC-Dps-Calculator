@@ -30,6 +30,7 @@ export interface Saved extends HeroState {
   settings: Settings;
   heroes: Record<string, HeroState>;
   excludeOrbs: string[]; // orbs the Optimal search leaves out
+  levelBy: 'level' | 'gold'; // the header box takes a level, or the gold spent upgrading the unit
 }
 
 function newHero(level: number): HeroState {
@@ -71,7 +72,7 @@ export function addShared(s: Saved, unit: string, level: number, loadout: Loadou
 function initial(): Saved {
   return {
     unit: DEFAULT_UNIT, ...newHero(DEFAULT_LEVEL), flying: DEFAULT_FLYING, boss: DEFAULT_BOSS,
-    settings: structuredClone(DEFAULTS), heroes: {}, excludeOrbs: [],
+    settings: structuredClone(DEFAULTS), heroes: {}, excludeOrbs: [], levelBy: 'level',
   };
 }
 
@@ -104,6 +105,7 @@ function load(): Saved {
     }
     if (!Array.isArray(out.loadouts) || !out.loadouts.length) out.loadouts = base.loadouts;
     if (!Array.isArray(out.excludeOrbs)) out.excludeOrbs = [];
+    if (out.levelBy !== 'gold') out.levelBy = 'level';
     out.loadouts = out.loadouts.slice(0, MAX_LOADOUTS);
     if (out.active !== OPTIMAL && !out.loadouts.some((l) => l.id === out.active)) out.active = out.loadouts[0].id;
     return out;

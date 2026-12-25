@@ -5,6 +5,12 @@ export interface NoteGroup { title: string; notes: string[] }
 
 export const RELEASES: Release[] = [
   {
+    version: '1.6.0',
+    notes: [
+      'New Level / Gold switch next to the level.',
+    ],
+  },
+  {
     version: '1.5.2',
     notes: [
       "Fixed a bug where Sara didn't count her own Quick Poison if the setting wasn't on.",
